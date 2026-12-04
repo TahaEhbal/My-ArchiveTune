@@ -29,27 +29,42 @@ internal class BotGuardHttp(
         var target =
             url.toHttpUrlOrNull()?.takeIf(::isTrusted)
                 ?: throw PoTokenException("Unsupported BotGuard origin ${url.toHttpUrlOrNull()?.host ?: url}")
+        // Cookies YouTube sets on a redirect must go with the next hop, or a page that sets a cookie and
+        // redirects back to itself loops until the redirect limit.
+        val jar = LinkedHashMap<String, String>()
+        val hops = ArrayList<String>()
         repeat(MAX_REDIRECTS + 1) {
-            when (val outcome = exchange(target, jsonBody)) {
+            when (val outcome = exchange(target, jsonBody, jar)) {
                 is Outcome.Body -> return outcome.text
                 is Outcome.Redirect -> {
                     val location = outcome.location
+                    jar.putAll(outcome.cookies)
+                    hops += "${location.host}${location.encodedPath}"
+                    timber.log.Timber.tag("BotGuardHttp").w(
+                        "Redirect %d: %s%s -> %s%s (cookies set: %s)",
+                        hops.size, target.host, target.encodedPath, location.host, location.encodedPath,
+                        outcome.cookies.keys.joinToString(",").ifEmpty { "none" },
+                    )
+                    if (location.encodedPath.startsWith("/sorry")) {
+                        throw PoTokenException("Google is rate-limiting this network (unusual traffic check)")
+                    }
                     if (jsonBody != null || !isTrusted(location)) {
-                        throw PoTokenException("BotGuard request was redirected to ${location.host}")
+                        throw PoTokenException("BotGuard request was redirected to ${location.host}${location.encodedPath}")
                     }
                     target = location
                 }
             }
         }
-        throw PoTokenException("BotGuard request was redirected more than $MAX_REDIRECTS times")
+        throw PoTokenException("BotGuard request was redirected more than $MAX_REDIRECTS times: ${hops.joinToString(" > ")}")
     }
 
     private suspend fun exchange(
         url: HttpUrl,
         jsonBody: String?,
+        jar: Map<String, String>,
     ): Outcome =
         suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request(url, jsonBody))
+            val call = client.newCall(request(url, jsonBody, jar))
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(
                 object : Callback {
@@ -74,7 +89,15 @@ internal class BotGuardHttp(
     private fun outcomeOf(response: Response): Outcome {
         val location = response.header("Location")?.let(response.request.url::resolve)
         return when {
-            response.isRedirect && location != null -> Outcome.Redirect(location)
+            response.isRedirect && location != null ->
+                Outcome.Redirect(
+                    location,
+                    response.headers("Set-Cookie").mapNotNull { header ->
+                        val pair = header.substringBefore(';')
+                        val name = pair.substringBefore('=', "").trim()
+                        if (name.isEmpty()) null else name to pair.substringAfter('=').trim()
+                    }.toMap(),
+                )
             response.code == 200 -> Outcome.Body(response.body.string())
             else -> throw PoTokenException("BotGuard HTTP ${response.code}")
         }
@@ -83,6 +106,7 @@ internal class BotGuardHttp(
     private fun request(
         url: HttpUrl,
         jsonBody: String?,
+        jar: Map<String, String> = emptyMap(),
     ): Request =
         Request
             .Builder()
@@ -92,7 +116,8 @@ internal class BotGuardHttp(
             .header("Accept-Language", "en-US,en;q=0.7")
             .apply {
                 if (url.host == YOUTUBE_DOMAIN || url.host.endsWith(".$YOUTUBE_DOMAIN")) {
-                    header("Cookie", CONSENT_COOKIE)
+                    val extra = jar.filterKeys { it != "SOCS" }.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                    header("Cookie", if (extra.isEmpty()) CONSENT_COOKIE else "$CONSENT_COOKIE; $extra")
                 }
                 if (jsonBody != null) {
                     header("Content-Type", "application/json+protobuf")
@@ -111,6 +136,7 @@ internal class BotGuardHttp(
 
         data class Redirect(
             val location: HttpUrl,
+            val cookies: Map<String, String> = emptyMap(),
         ) : Outcome
     }
 

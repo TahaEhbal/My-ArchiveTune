@@ -427,7 +427,12 @@ class ResolveAudioStreamUseCase
          */
         private suspend fun progressiveFallback(request: AudioStreamRequest): ResolvedAudioStream? {
             val client = IOS_PRODUCER
-            val authState = PlaybackAuthState.EMPTY
+            // Without a visitor ID, YouTube often answers anonymous requests with "confirm you're not a bot".
+            val visitorData =
+                YouTube.visitorData().getOrNull()?.trim()?.takeIf(String::isNotBlank)
+                    ?: request.authState.visitorData
+            val authState =
+                if (visitorData == null) PlaybackAuthState.EMPTY else PlaybackAuthState.EMPTY.copy(visitorData = visitorData).normalized()
             val response =
                 YouTube
                     .player(
@@ -436,9 +441,29 @@ class ResolveAudioStreamUseCase
                         client = client,
                         setLogin = false,
                         authState = authState,
-                    ).getOrNull() ?: return null
-            if (!response.playabilityStatus.status.equals("OK", ignoreCase = true)) return null
-            val streaming = response.streamingData ?: return null
+                    ).getOrElse { failure ->
+                        if (failure is CancellationException) throw failure
+                        Timber.tag(TAG).w("Progressive fallback request failed for %s: %s", request.mediaId, failure.toString().take(200))
+                        return null
+                    }
+            val status = response.playabilityStatus
+            if (!status.status.equals("OK", ignoreCase = true)) {
+                Timber.tag(TAG).w(
+                    "Progressive fallback refused for %s: %s %s (visitorId=%s)",
+                    request.mediaId, status.status, status.reason.orEmpty(), visitorData != null,
+                )
+                return null
+            }
+            val streaming =
+                response.streamingData ?: run {
+                    Timber.tag(TAG).w("Progressive fallback for %s returned no streamingData", request.mediaId)
+                    return null
+                }
+            Timber.tag(TAG).i(
+                "Progressive fallback for %s: %d muxed, %d adaptive, %d with direct url",
+                request.mediaId, streaming.formats.orEmpty().size, streaming.adaptiveFormats.size,
+                (streaming.formats.orEmpty() + streaming.adaptiveFormats).count { !it.url.isNullOrBlank() },
+            )
             val format =
                 streaming.adaptiveFormats
                     .filter { it.isAudio && it.mimeType.startsWith("audio/") && !it.url.isNullOrBlank() }
