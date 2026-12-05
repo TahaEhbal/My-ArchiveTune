@@ -671,175 +671,148 @@ fun LocalPlaylistScreen(
                                 ).joinToString(MediaDetailMetadataSeparator)
                             val isBookmarked = playlist.playlist.bookmarkedAt != null
 
-                            ImmersiveMediaHeader(
-                                title = playlist.playlist.name,
-                                thumbnailUrl =
-                                    playlist.playlist.thumbnailUrl
-                                        ?: playlist.thumbnails.firstOrNull(),
-                                fallbackIcon = R.drawable.queue_music,
-                                colors = immersiveColors,
-                                metadata = metadata,
-                                isAdded = isBookmarked,
-                                addContentDescription = R.string.add_to_library,
-                                removeContentDescription = R.string.remove_from_library,
-                                onShuffle =
-                                    if (songs.isEmpty()) {
-                                        null
-                                    } else {
-                                        {
-                                            playerConnection.playQueue(
-                                                ListQueue(
-                                                    title = playlist.playlist.name,
-                                                    items =
-                                                        songs
-                                                            .shuffled()
-                                                            .map { it.song.toMediaItem() },
-                                                ),
-                                            )
+                            androidx.compose.foundation.layout.Column {
+                                ImmersiveMediaHeader(
+                                    title = playlist.playlist.name,
+                                    thumbnailUrl =
+                                        playlist.playlist.thumbnailUrl
+                                            ?: playlist.thumbnails.firstOrNull(),
+                                    fallbackIcon = R.drawable.queue_music,
+                                    colors = immersiveColors,
+                                    metadata = metadata,
+                                    isAdded = isBookmarked,
+                                    addContentDescription = R.string.add_to_library,
+                                    removeContentDescription = R.string.remove_from_library,
+                                    onShuffle =
+                                        if (songs.isEmpty()) {
+                                            null
+                                        } else {
+                                            {
+                                                playerConnection.playQueue(
+                                                    ListQueue(
+                                                        title = playlist.playlist.name,
+                                                        items =
+                                                            songs
+                                                                .shuffled()
+                                                                .map { it.song.toMediaItem() },
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                    onPlay =
+                                        if (songs.isEmpty()) {
+                                            null
+                                        } else {
+                                            {
+                                                playerConnection.playQueue(
+                                                    ListQueue(
+                                                        title = playlist.playlist.name,
+                                                        items = songs.map { it.song.toMediaItem() },
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                    onToggleAdd = {
+                                        database.transaction {
+                                            update(playlist.playlist.toggleLike())
                                         }
                                     },
-                                onPlay =
-                                    if (songs.isEmpty()) {
-                                        null
-                                    } else {
-                                        {
-                                            playerConnection.playQueue(
-                                                ListQueue(
-                                                    title = playlist.playlist.name,
-                                                    items = songs.map { it.song.toMediaItem() },
-                                                ),
+                                    additionalPrimaryActions = { contentColor ->
+                                        if (editable) {
+                                            MediaDetailIconAction(
+                                                icon = R.drawable.delete,
+                                                contentDescription = R.string.delete,
+                                                contentColor = contentColor,
+                                                onClick = { showDeletePlaylistDialog = true },
+                                                isDestructive = true,
                                             )
                                         }
-                                    },
-                                onToggleAdd = {
-                                    database.transaction {
-                                        update(playlist.playlist.toggleLike())
-                                    }
-                                },
-                                additionalPrimaryActions = { contentColor ->
-                                    if (editable) {
-                                        MediaDetailIconAction(
-                                            icon = R.drawable.delete,
-                                            contentDescription = R.string.delete,
-                                            contentColor = contentColor,
-                                            onClick = { showDeletePlaylistDialog = true },
-                                            isDestructive = true,
-                                        )
-                                    }
-
-                                    if (songs.isNotEmpty()) {
-                                        MediaDetailAction(
-                                            contentDescription =
-                                                if (downloadState == HeaderDownloadState.Completed) {
-                                                    R.string.remove_download
-                                                } else {
-                                                    R.string.download
+    
+                                        if (songs.isNotEmpty()) {
+                                            MediaDetailAction(
+                                                contentDescription =
+                                                    if (downloadState == HeaderDownloadState.Completed) {
+                                                        R.string.remove_download
+                                                    } else {
+                                                        R.string.download
+                                                    },
+                                                contentColor = contentColor,
+                                                onClick = {
+                                                    when (downloadState) {
+                                                        HeaderDownloadState.Completed -> {
+                                                            showRemoveDownloadDialog = true
+                                                        }
+                                                        is HeaderDownloadState.Partial -> {
+                                                            sendRemoveDownloads(
+                                                                context = context,
+                                                                songIds = songs.map { it.song.id },
+                                                                downloads = downloads,
+                                                            )
+                                                        }
+                                                        HeaderDownloadState.None -> {
+                                                            sendAddMissingDownloads(
+                                                                context = context,
+                                                                songs =
+                                                                    songs.map {
+                                                                        HeaderDownloadItem(
+                                                                            id = it.song.id,
+                                                                            title = it.song.song.title,
+                                                                        )
+                                                                    },
+                                                                downloads = downloads,
+                                                            )
+                                                        }
+                                                    }
                                                 },
-                                            contentColor = contentColor,
-                                            onClick = {
-                                                when (downloadState) {
+                                            ) {
+                                                when (val state = downloadState) {
                                                     HeaderDownloadState.Completed -> {
-                                                        showRemoveDownloadDialog = true
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.offline),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(22.dp),
+                                                        )
                                                     }
                                                     is HeaderDownloadState.Partial -> {
-                                                        sendRemoveDownloads(
-                                                            context = context,
-                                                            songIds = songs.map { it.song.id },
-                                                            downloads = downloads,
+                                                        HeaderDownloadProgressIndicator(
+                                                            progress = state.progress,
+                                                            paused = state.paused,
+                                                            icon = R.drawable.download,
                                                         )
                                                     }
                                                     HeaderDownloadState.None -> {
-                                                        sendAddMissingDownloads(
-                                                            context = context,
-                                                            songs =
-                                                                songs.map {
-                                                                    HeaderDownloadItem(
-                                                                        id = it.song.id,
-                                                                        title = it.song.song.title,
-                                                                    )
-                                                                },
-                                                            downloads = downloads,
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.download),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(22.dp),
                                                         )
                                                     }
                                                 }
-                                            },
-                                        ) {
-                                            when (val state = downloadState) {
-                                                HeaderDownloadState.Completed -> {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.offline),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(22.dp),
-                                                    )
-                                                }
-                                                is HeaderDownloadState.Partial -> {
-                                                    HeaderDownloadProgressIndicator(
-                                                        progress = state.progress,
-                                                        paused = state.paused,
-                                                        icon = R.drawable.download,
-                                                    )
-                                                }
-                                                HeaderDownloadState.None -> {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.download),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(22.dp),
-                                                    )
-                                                }
                                             }
-                                        }
-
-                                        MediaDetailAction(
-                                            contentDescription = R.string.download,
-                                            contentColor = contentColor,
-                                            onClick = {
-                                                navController.navigate(
-                                                    "auto_playlist/downloaded?tab=progress",
-                                                )
-                                            },
-                                        ) {
-                                            val globalProgress = (globalDownloadState as? HeaderDownloadState.Partial)?.progress ?: 0f
-                                            val globalPaused = (globalDownloadState as? HeaderDownloadState.Partial)?.paused ?: false
-                                            HeaderDownloadProgressIndicator(
-                                                progress = globalProgress,
-                                                paused = globalPaused,
-                                                icon = R.drawable.list,
-                                            )
-                                        }
-
-                                        MediaDetailIconAction(
-                                            icon = R.drawable.mix,
-                                            contentDescription = R.string.start_mix,
-                                            contentColor = contentColor,
-                                            onClick = {
-                                                playerConnection.playQueue(
-                                                    LocalMixQueue(
-                                                        database = database,
-                                                        playlistId = playlist.id,
-                                                        maxMixSize = 50,
-                                                    ),
-                                                )
-                                            },
-                                        )
-
-                                        MediaDetailIconAction(
-                                            icon = R.drawable.radio,
-                                            contentDescription = R.string.start_radio,
-                                            contentColor = contentColor,
-                                            onClick = {
-                                                val browseId = playlist.playlist.browseId
-                                                if (browseId != null) {
-                                                    playerConnection.playQueue(
-                                                        YouTubeQueue(
-                                                            WatchEndpoint(
-                                                                playlistId = "RDAMPL$browseId",
-                                                                params =
-                                                                    playlist.playlist
-                                                                        .radioEndpointParams,
-                                                            ),
-                                                        ),
+    
+                                            MediaDetailAction(
+                                                contentDescription = R.string.download,
+                                                contentColor = contentColor,
+                                                onClick = {
+                                                    navController.navigate(
+                                                        "auto_playlist/downloaded?tab=progress",
                                                     )
-                                                } else {
+                                                },
+                                            ) {
+                                                val globalProgress = (globalDownloadState as? HeaderDownloadState.Partial)?.progress ?: 0f
+                                                val globalPaused = (globalDownloadState as? HeaderDownloadState.Partial)?.paused ?: false
+                                                HeaderDownloadProgressIndicator(
+                                                    progress = globalProgress,
+                                                    paused = globalPaused,
+                                                    icon = R.drawable.list,
+                                                )
+                                            }
+    
+                                            MediaDetailIconAction(
+                                                icon = R.drawable.mix,
+                                                contentDescription = R.string.start_mix,
+                                                contentColor = contentColor,
+                                                onClick = {
                                                     playerConnection.playQueue(
                                                         LocalMixQueue(
                                                             database = database,
@@ -847,84 +820,117 @@ fun LocalPlaylistScreen(
                                                             maxMixSize = 50,
                                                         ),
                                                     )
-                                                }
-                                            },
-                                        )
-                                    }
-
-                                    if (viewModel.isRecommendedPlaylist) {
-                                        if (isRefreshingRecommended) {
-                                            Text(
-                                                text = stringResource(R.string.recommendations_busy),
-                                                color = contentColor,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                modifier = Modifier.padding(horizontal = 8.dp),
+                                                },
                                             )
-                                        } else {
+    
                                             MediaDetailIconAction(
-                                                icon = R.drawable.sync,
-                                                contentDescription = R.string.refresh_recommendations,
+                                                icon = R.drawable.radio,
+                                                contentDescription = R.string.start_radio,
                                                 contentColor = contentColor,
                                                 onClick = {
-                                                    viewModel.refreshRecommended { result ->
-                                                        coroutineScope.launch {
-                                                            snackbarHostState.showSnackbar(
-                                                                message =
-                                                                    when (result) {
-                                                                        is RecommendedPlaylistResult.Success ->
-                                                                            context.getString(
-                                                                                R.string.recommendations_done,
-                                                                                result.count,
-                                                                            )
-                                                                        RecommendedPlaylistResult.NoSource ->
-                                                                            context.getString(R.string.recommendations_no_source)
-                                                                        RecommendedPlaylistResult.NothingFound ->
-                                                                            context.getString(R.string.recommendations_failed)
-                                                                    },
-                                                                withDismissAction = true,
-                                                            )
-                                                        }
+                                                    val browseId = playlist.playlist.browseId
+                                                    if (browseId != null) {
+                                                        playerConnection.playQueue(
+                                                            YouTubeQueue(
+                                                                WatchEndpoint(
+                                                                    playlistId = "RDAMPL$browseId",
+                                                                    params =
+                                                                        playlist.playlist
+                                                                            .radioEndpointParams,
+                                                                ),
+                                                            ),
+                                                        )
+                                                    } else {
+                                                        playerConnection.playQueue(
+                                                            LocalMixQueue(
+                                                                database = database,
+                                                                playlistId = playlist.id,
+                                                                maxMixSize = 50,
+                                                            ),
+                                                        )
                                                     }
                                                 },
                                             )
                                         }
-                                    }
-
-                                    val currentShuffleProgress = shuffleProgress
-                                    if (currentShuffleProgress != null) {
-                                        if (currentShuffleProgress.total > 0) {
-                                            Text(
-                                                text =
-                                                    stringResource(
-                                                        R.string.shuffle_playlist_order_progress,
-                                                        currentShuffleProgress.done,
-                                                        currentShuffleProgress.total,
-                                                    ),
-                                                color = contentColor,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                modifier = Modifier.padding(horizontal = 8.dp),
+    
+                                        if (viewModel.isRecommendedPlaylist) {
+                                            if (isRefreshingRecommended) {
+                                                Text(
+                                                    text = stringResource(R.string.recommendations_busy),
+                                                    color = contentColor,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                                )
+                                            } else {
+                                                MediaDetailIconAction(
+                                                    icon = R.drawable.sync,
+                                                    contentDescription = R.string.refresh_recommendations,
+                                                    contentColor = contentColor,
+                                                    onClick = {
+                                                        viewModel.refreshRecommended { result ->
+                                                            coroutineScope.launch {
+                                                                snackbarHostState.showSnackbar(
+                                                                    message =
+                                                                        when (result) {
+                                                                            is RecommendedPlaylistResult.Success ->
+                                                                                context.getString(
+                                                                                    R.string.recommendations_done,
+                                                                                    result.count,
+                                                                                )
+                                                                            RecommendedPlaylistResult.NoSource ->
+                                                                                context.getString(R.string.recommendations_no_source)
+                                                                            RecommendedPlaylistResult.NothingFound ->
+                                                                                context.getString(R.string.recommendations_failed)
+                                                                        },
+                                                                    withDismissAction = true,
+                                                                )
+                                                            }
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+    
+                                        val currentShuffleProgress = shuffleProgress
+                                        if (currentShuffleProgress != null) {
+                                            if (currentShuffleProgress.total > 0) {
+                                                Text(
+                                                    text =
+                                                        stringResource(
+                                                            R.string.shuffle_playlist_order_progress,
+                                                            currentShuffleProgress.done,
+                                                            currentShuffleProgress.total,
+                                                        ),
+                                                    color = contentColor,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                                )
+                                            }
+                                        } else if (editable && songs.size > 1 && !viewModel.isRecommendedPlaylist) {
+                                            MediaDetailIconAction(
+                                                icon = R.drawable.shuffle,
+                                                contentDescription = R.string.shuffle_playlist_order,
+                                                contentColor = contentColor,
+                                                onClick = { showShuffleOrderDialog = true },
                                             )
                                         }
-                                    } else if (editable && songs.size > 1 && !viewModel.isRecommendedPlaylist) {
-                                        MediaDetailIconAction(
-                                            icon = R.drawable.shuffle,
-                                            contentDescription = R.string.shuffle_playlist_order,
-                                            contentColor = contentColor,
-                                            onClick = { showShuffleOrderDialog = true },
-                                        )
-                                    }
-
-                                    if (editable) {
-                                        MediaDetailIconAction(
-                                            icon = R.drawable.edit,
-                                            contentDescription = R.string.edit_playlist,
-                                            contentColor = contentColor,
-                                            onClick = { showEditDialog = true },
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.animateItem(),
-                            )
+    
+                                        if (editable) {
+                                            MediaDetailIconAction(
+                                                icon = R.drawable.edit,
+                                                contentDescription = R.string.edit_playlist,
+                                                contentColor = contentColor,
+                                                onClick = { showEditDialog = true },
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.animateItem(),
+                                )
+                                moe.rukamori.archivetune.ui.component.PlaylistGenreSummary(
+                                    key = "local:${playlist.playlist.id}",
+                                    songs = remember(songs) { songs.map { moe.rukamori.archivetune.ui.component.GenreSong(it.song.song.id, it.song.song.title, it.song.artists.firstOrNull()?.name.orEmpty()) } },
+                                )
+                            }
                         }
                     }
 

@@ -397,240 +397,246 @@ fun OnlinePlaylistScreen(
                             val isBookmarked = dbPlaylist?.playlist?.bookmarkedAt != null
                             val fallbackPlaySong = songs.firstOrNull()
 
-                            ImmersiveMediaHeader(
-                                title = playlist.title,
-                                thumbnailUrl = playlist.thumbnail,
-                                fallbackIcon = R.drawable.queue_music,
-                                colors = immersiveColors,
-                                subtitle = author,
-                                metadata = playlist.songCountText,
-                                description = playlist.description,
-                                isAdded = isBookmarked,
-                                addContentDescription = R.string.add_to_library,
-                                removeContentDescription = R.string.remove_from_library,
-                                onShuffle =
-                                    playlist.shuffleEndpoint?.let { shuffleEndpoint ->
-                                        {
-                                            playerConnection.playQueue(
-                                                YouTubeQueue.shuffledPlaylist(playlist.id, shuffleEndpoint),
-                                            )
-                                        }
-                                    },
-                                onPlay =
-                                    playlist.playEndpoint?.let { playEndpoint ->
-                                        {
-                                            playerConnection.playQueue(
-                                                YouTubeQueue.playlist(playEndpoint),
-                                            )
-                                        }
-                                    } ?: fallbackPlaySong?.let { firstSong ->
-                                        {
-                                            playerConnection.playQueue(
-                                                YouTubeQueue.playlist(
-                                                    endpoint =
-                                                        firstSong.toPlaylistPlaybackEndpoint(
-                                                            playlistId = playlist.id,
-                                                            playlistPlayParams = null,
-                                                        ),
-                                                    preloadItem = firstSong.toMediaMetadata(),
-                                                ),
-                                            )
-                                        }
-                                    },
-                                onToggleAdd =
-                                    if (playlist.id == "LM") {
-                                        null
-                                    } else {
-                                        {
-                                            if (dbPlaylist?.playlist == null) {
-                                                database.transaction {
-                                                    val existingPlaylist =
-                                                        playlistEntityByBrowseId(playlist.id)
-                                                    val targetPlaylistId =
-                                                        if (existingPlaylist == null) {
-                                                            val playlistEntity =
-                                                                PlaylistEntity(
-                                                                    name = playlist.title,
-                                                                    browseId = playlist.id,
-                                                                    thumbnailUrl = playlist.thumbnail,
-                                                                    isEditable = playlist.isEditable,
-                                                                    playEndpointParams =
-                                                                        playlist.playEndpoint?.params,
-                                                                    shuffleEndpointParams =
-                                                                        playlist.shuffleEndpoint?.params,
-                                                                    radioEndpointParams =
-                                                                        playlist.radioEndpoint?.params,
-                                                                ).toggleLike()
-                                                            insert(playlistEntity)
-                                                            playlistEntityByBrowseId(playlist.id)?.id
-                                                                ?: playlistEntity.id
-                                                        } else {
-                                                            val refreshedPlaylist =
-                                                                existingPlaylist.copy(
-                                                                    name = playlist.title,
-                                                                    browseId = playlist.id,
-                                                                    thumbnailUrl = playlist.thumbnail,
-                                                                    isEditable = playlist.isEditable,
-                                                                    playEndpointParams =
-                                                                        playlist.playEndpoint?.params,
-                                                                    shuffleEndpointParams =
-                                                                        playlist.shuffleEndpoint?.params,
-                                                                    radioEndpointParams =
-                                                                        playlist.radioEndpoint?.params,
+                            androidx.compose.foundation.layout.Column {
+                                ImmersiveMediaHeader(
+                                    title = playlist.title,
+                                    thumbnailUrl = playlist.thumbnail,
+                                    fallbackIcon = R.drawable.queue_music,
+                                    colors = immersiveColors,
+                                    subtitle = author,
+                                    metadata = playlist.songCountText,
+                                    description = playlist.description,
+                                    isAdded = isBookmarked,
+                                    addContentDescription = R.string.add_to_library,
+                                    removeContentDescription = R.string.remove_from_library,
+                                    onShuffle =
+                                        playlist.shuffleEndpoint?.let { shuffleEndpoint ->
+                                            {
+                                                playerConnection.playQueue(
+                                                    YouTubeQueue.shuffledPlaylist(playlist.id, shuffleEndpoint),
+                                                )
+                                            }
+                                        },
+                                    onPlay =
+                                        playlist.playEndpoint?.let { playEndpoint ->
+                                            {
+                                                playerConnection.playQueue(
+                                                    YouTubeQueue.playlist(playEndpoint),
+                                                )
+                                            }
+                                        } ?: fallbackPlaySong?.let { firstSong ->
+                                            {
+                                                playerConnection.playQueue(
+                                                    YouTubeQueue.playlist(
+                                                        endpoint =
+                                                            firstSong.toPlaylistPlaybackEndpoint(
+                                                                playlistId = playlist.id,
+                                                                playlistPlayParams = null,
+                                                            ),
+                                                        preloadItem = firstSong.toMediaMetadata(),
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                    onToggleAdd =
+                                        if (playlist.id == "LM") {
+                                            null
+                                        } else {
+                                            {
+                                                if (dbPlaylist?.playlist == null) {
+                                                    database.transaction {
+                                                        val existingPlaylist =
+                                                            playlistEntityByBrowseId(playlist.id)
+                                                        val targetPlaylistId =
+                                                            if (existingPlaylist == null) {
+                                                                val playlistEntity =
+                                                                    PlaylistEntity(
+                                                                        name = playlist.title,
+                                                                        browseId = playlist.id,
+                                                                        thumbnailUrl = playlist.thumbnail,
+                                                                        isEditable = playlist.isEditable,
+                                                                        playEndpointParams =
+                                                                            playlist.playEndpoint?.params,
+                                                                        shuffleEndpointParams =
+                                                                            playlist.shuffleEndpoint?.params,
+                                                                        radioEndpointParams =
+                                                                            playlist.radioEndpoint?.params,
+                                                                    ).toggleLike()
+                                                                insert(playlistEntity)
+                                                                playlistEntityByBrowseId(playlist.id)?.id
+                                                                    ?: playlistEntity.id
+                                                            } else {
+                                                                val refreshedPlaylist =
+                                                                    existingPlaylist.copy(
+                                                                        name = playlist.title,
+                                                                        browseId = playlist.id,
+                                                                        thumbnailUrl = playlist.thumbnail,
+                                                                        isEditable = playlist.isEditable,
+                                                                        playEndpointParams =
+                                                                            playlist.playEndpoint?.params,
+                                                                        shuffleEndpointParams =
+                                                                            playlist.shuffleEndpoint?.params,
+                                                                        radioEndpointParams =
+                                                                            playlist.radioEndpoint?.params,
+                                                                    )
+                                                                update(
+                                                                    if (existingPlaylist.bookmarkedAt == null) {
+                                                                        refreshedPlaylist.toggleLike()
+                                                                    } else {
+                                                                        refreshedPlaylist
+                                                                    },
                                                                 )
-                                                            update(
-                                                                if (existingPlaylist.bookmarkedAt == null) {
-                                                                    refreshedPlaylist.toggleLike()
-                                                                } else {
-                                                                    refreshedPlaylist
-                                                                },
-                                                            )
-                                                            existingPlaylist.id
+                                                                existingPlaylist.id
+                                                            }
+                                                        if (songs.isNotEmpty()) {
+                                                            clearPlaylist(targetPlaylistId)
+                                                            songs
+                                                                .onEach { song ->
+                                                                    insert(song.toMediaMetadata())
+                                                                }.mapIndexed { index, song ->
+                                                                    PlaylistSongMap(
+                                                                        songId = song.id,
+                                                                        playlistId = targetPlaylistId,
+                                                                        position = index,
+                                                                        setVideoId = song.setVideoId,
+                                                                    )
+                                                                }.forEach(::insert)
                                                         }
-                                                    if (songs.isNotEmpty()) {
-                                                        clearPlaylist(targetPlaylistId)
-                                                        songs
-                                                            .onEach { song ->
-                                                                insert(song.toMediaMetadata())
-                                                            }.mapIndexed { index, song ->
-                                                                PlaylistSongMap(
-                                                                    songId = song.id,
-                                                                    playlistId = targetPlaylistId,
-                                                                    position = index,
-                                                                    setVideoId = song.setVideoId,
-                                                                )
-                                                            }.forEach(::insert)
                                                     }
-                                                }
-                                            } else {
-                                                database.transaction {
-                                                    val currentPlaylist = dbPlaylist!!.playlist
-                                                    update(currentPlaylist, playlist)
-                                                    update(currentPlaylist.toggleLike())
+                                                } else {
+                                                    database.transaction {
+                                                        val currentPlaylist = dbPlaylist!!.playlist
+                                                        update(currentPlaylist, playlist)
+                                                        update(currentPlaylist.toggleLike())
+                                                    }
                                                 }
                                             }
-                                        }
-                                    },
-                                additionalPrimaryActions = { contentColor ->
-                                    if (songs.isNotEmpty()) {
-                                        MediaDetailAction(
-                                            contentDescription =
-                                                if (downloadState == HeaderDownloadState.Completed) {
-                                                    R.string.remove_download
-                                                } else {
-                                                    R.string.download
+                                        },
+                                    additionalPrimaryActions = { contentColor ->
+                                        if (songs.isNotEmpty()) {
+                                            MediaDetailAction(
+                                                contentDescription =
+                                                    if (downloadState == HeaderDownloadState.Completed) {
+                                                        R.string.remove_download
+                                                    } else {
+                                                        R.string.download
+                                                    },
+                                                contentColor = contentColor,
+                                                onClick = {
+                                                    when (downloadState) {
+                                                        HeaderDownloadState.Completed -> {
+                                                            sendRemoveDownloads(
+                                                                context = context,
+                                                                songIds = songs.map { it.id },
+                                                            )
+                                                        }
+    
+                                                        is HeaderDownloadState.Partial -> {
+                                                            sendRemoveDownloads(
+                                                                context = context,
+                                                                songIds = songs.map { it.id },
+                                                                downloads = downloads,
+                                                            )
+                                                        }
+    
+                                                        HeaderDownloadState.None -> {
+                                                            sendAddMissingDownloads(
+                                                                context = context,
+                                                                songs =
+                                                                    songs.map { song ->
+                                                                        HeaderDownloadItem(
+                                                                            id = song.id,
+                                                                            title = song.title,
+                                                                        )
+                                                                    },
+                                                                downloads = downloads,
+                                                            )
+                                                            navController.navigate(
+                                                                "auto_playlist/downloaded?tab=progress",
+                                                            )
+                                                        }
+                                                    }
                                                 },
+                                            ) {
+                                                when (val state = downloadState) {
+                                                    HeaderDownloadState.Completed -> {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.offline),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(22.dp),
+                                                        )
+                                                    }
+    
+                                                    is HeaderDownloadState.Partial -> {
+                                                        HeaderDownloadProgressIndicator(
+                                                            progress = state.progress,
+                                                            paused = state.paused,
+                                                            icon = R.drawable.download,
+                                                        )
+                                                    }
+    
+                                                    HeaderDownloadState.None -> {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.download),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(22.dp),
+                                                        )
+                                                    }
+                                            }
+                                        }
+    
+                                        MediaDetailAction(
+                                            contentDescription = R.string.download,
                                             contentColor = contentColor,
                                             onClick = {
-                                                when (downloadState) {
-                                                    HeaderDownloadState.Completed -> {
-                                                        sendRemoveDownloads(
-                                                            context = context,
-                                                            songIds = songs.map { it.id },
-                                                        )
-                                                    }
-
-                                                    is HeaderDownloadState.Partial -> {
-                                                        sendRemoveDownloads(
-                                                            context = context,
-                                                            songIds = songs.map { it.id },
-                                                            downloads = downloads,
-                                                        )
-                                                    }
-
-                                                    HeaderDownloadState.None -> {
-                                                        sendAddMissingDownloads(
-                                                            context = context,
-                                                            songs =
-                                                                songs.map { song ->
-                                                                    HeaderDownloadItem(
-                                                                        id = song.id,
-                                                                        title = song.title,
-                                                                    )
-                                                                },
-                                                            downloads = downloads,
-                                                        )
-                                                        navController.navigate(
-                                                            "auto_playlist/downloaded?tab=progress",
-                                                        )
-                                                    }
-                                                }
+                                                navController.navigate(
+                                                    "auto_playlist/downloaded?tab=progress",
+                                                )
                                             },
                                         ) {
-                                            when (val state = downloadState) {
-                                                HeaderDownloadState.Completed -> {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.offline),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(22.dp),
-                                                    )
-                                                }
-
-                                                is HeaderDownloadState.Partial -> {
-                                                    HeaderDownloadProgressIndicator(
-                                                        progress = state.progress,
-                                                        paused = state.paused,
-                                                        icon = R.drawable.download,
-                                                    )
-                                                }
-
-                                                HeaderDownloadState.None -> {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.download),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(22.dp),
-                                                    )
-                                                }
+                                            val globalProgress = (globalDownloadState as? HeaderDownloadState.Partial)?.progress ?: 0f
+                                            val globalPaused = (globalDownloadState as? HeaderDownloadState.Partial)?.paused ?: false
+                                            HeaderDownloadProgressIndicator(
+                                                progress = globalProgress,
+                                                paused = globalPaused,
+                                                icon = R.drawable.list,
+                                            )
                                         }
                                     }
-
-                                    MediaDetailAction(
-                                        contentDescription = R.string.download,
-                                        contentColor = contentColor,
-                                        onClick = {
-                                            navController.navigate(
-                                                "auto_playlist/downloaded?tab=progress",
+    
+                                        playlist.shuffleEndpoint?.let { mixEndpoint ->
+                                            MediaDetailIconAction(
+                                                icon = R.drawable.mix,
+                                                contentDescription = R.string.start_mix,
+                                                contentColor = contentColor,
+                                                onClick = {
+                                                    playerConnection.playQueue(
+                                                        YouTubeQueue.shuffledPlaylist(playlist.id, mixEndpoint),
+                                                    )
+                                                },
                                             )
-                                        },
-                                    ) {
-                                        val globalProgress = (globalDownloadState as? HeaderDownloadState.Partial)?.progress ?: 0f
-                                        val globalPaused = (globalDownloadState as? HeaderDownloadState.Partial)?.paused ?: false
-                                        HeaderDownloadProgressIndicator(
-                                            progress = globalProgress,
-                                            paused = globalPaused,
-                                            icon = R.drawable.list,
-                                        )
-                                    }
-                                }
-
-                                    playlist.shuffleEndpoint?.let { mixEndpoint ->
-                                        MediaDetailIconAction(
-                                            icon = R.drawable.mix,
-                                            contentDescription = R.string.start_mix,
-                                            contentColor = contentColor,
-                                            onClick = {
-                                                playerConnection.playQueue(
-                                                    YouTubeQueue.shuffledPlaylist(playlist.id, mixEndpoint),
-                                                )
-                                            },
-                                        )
-                                    }
-
-                                    playlist.radioEndpoint?.let { radioEndpoint ->
-                                        MediaDetailIconAction(
-                                            icon = R.drawable.radio,
-                                            contentDescription = R.string.start_radio,
-                                            contentColor = contentColor,
-                                            onClick = {
-                                                playerConnection.playQueue(
-                                                    YouTubeQueue(radioEndpoint),
-                                                )
-                                            },
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.animateItem(),
-                            )
+                                        }
+    
+                                        playlist.radioEndpoint?.let { radioEndpoint ->
+                                            MediaDetailIconAction(
+                                                icon = R.drawable.radio,
+                                                contentDescription = R.string.start_radio,
+                                                contentColor = contentColor,
+                                                onClick = {
+                                                    playerConnection.playQueue(
+                                                        YouTubeQueue(radioEndpoint),
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.animateItem(),
+                                )
+                                moe.rukamori.archivetune.ui.component.PlaylistGenreSummary(
+                                    key = "yt:${playlist.id}",
+                                    songs = remember(songs) { songs.map { moe.rukamori.archivetune.ui.component.GenreSong(it.id, it.title, it.artists.firstOrNull()?.name.orEmpty()) } },
+                                )
+                            }
                         }
                     }
 

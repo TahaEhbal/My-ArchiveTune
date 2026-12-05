@@ -295,13 +295,6 @@ fun buildSettingsContent(
             )
             add(
                 SettingsGroup(
-                    key = "integration",
-                    title = stringResource(R.string.integration),
-                    items = listOf(androidAuto, modules, internet),
-                ),
-            )
-            add(
-                SettingsGroup(
                     key = "storage",
                     title = stringResource(R.string.storage),
                     items = listOf(storage, backupRestore),
@@ -313,7 +306,6 @@ fun buildSettingsContent(
                     title = stringResource(R.string.about),
                     items =
                         buildList {
-                            add(developerOptions)
                             defaultLinks?.let(::add)
                             updates?.let(::add)
                             add(about)

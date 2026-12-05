@@ -956,6 +956,96 @@ ipcMain.handle('yt:browse', wrap(async (id, params) => {
 ipcMain.handle('yt:lyrics', wrap(getLyrics));
 ipcMain.handle('stats:play', wrap(async (song) => recordPlay(song)));
 ipcMain.handle('yt:history', wrap(addToHistory));
+// ---------- playlist genres ----------
+// YouTube doesn't give songs a genre, so a sample of the playlist is matched on Deezer (free, no
+// key), and each song takes its album's genre. Results are cached on disk, so a playlist only
+// gets looked up once.
+const GENRE_NAMES = {
+  'Rap/Hip Hop': 'Hip-Hop', 'Films/Games': 'Soundtrack', 'Latin Music': 'Latin', Electro: 'Electronic',
+  'Soul & Funk': 'Soul & Funk', 'African Music': 'Afro', 'Asian Music': 'Asian', 'Brazilian Music': 'Brazilian',
+  'Indian Music': 'Indian', 'Singer & Songwriter': 'Singer-songwriter', 'Kids': 'Kids', Alternative: 'Alternative',
+};
+const genreFile = () => path.join(userData(), 'genres.json');
+let genreCache = null;
+function genreStore() {
+  if (!genreCache) {
+    try { genreCache = JSON.parse(fs.readFileSync(genreFile(), 'utf8')); } catch { genreCache = {}; }
+    genreCache.songs ||= {};
+    genreCache.albums ||= {};
+  }
+  return genreCache;
+}
+let genreSaveTimer = null;
+function saveGenres() {
+  clearTimeout(genreSaveTimer);
+  genreSaveTimer = setTimeout(() => { try { fs.writeFileSync(genreFile(), JSON.stringify(genreCache)); } catch { /* ignore */ } }, 1000);
+}
+function cleanTitle(title, artist) {
+  let t = String(title || '');
+  const dash = t.split(/\s[-–—]\s/);
+  if (dash.length > 1 && artist && dash[0].toLowerCase().includes(String(artist).toLowerCase().slice(0, 6))) t = dash.slice(1).join(' - ');
+  return t.replace(/\s*[([{][^)\]}]*[)\]}]/g, '').replace(/\s+(ft\.?|feat\.?|featuring|prod\.?)\s.*$/i, '')
+    .replace(/["“”]/g, '').trim();
+}
+function cleanArtist(artist) {
+  return String(artist || '').split(/,|&| x | X |\s+(?:ft\.?|feat\.?|featuring)\s/)[0]
+    .replace(/\s*-\s*Topic$/i, '').replace(/VEVO$/i, '').replace(/["“”]/g, '').trim();
+}
+async function deezer(url) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch(url, { headers: { 'User-Agent': 'ArchiveTune-Desktop' } });
+    if (!res.ok) throw new Error('Deezer HTTP ' + res.status);
+    const data = await res.json();
+    if (data?.error?.code === 4) { await new Promise((r) => setTimeout(r, 1500)); continue; } // rate limit
+    return data;
+  }
+  return null;
+}
+async function genreOfSong(song) {
+  const store = genreStore();
+  if (song.id in store.songs) return store.songs[song.id];
+  const artist = cleanArtist(song.artist), title = cleanTitle(song.title, artist);
+  if (!title) return '';
+  const base = 'https://api.deezer.com/search?limit=1&q=';
+  let hit = (await deezer(base + encodeURIComponent(`artist:"${artist}" track:"${title}"`)))?.data?.[0];
+  if (!hit) hit = (await deezer(base + encodeURIComponent(`${artist} ${title}`)))?.data?.[0];
+  let genre = '';
+  const albumId = hit?.album?.id;
+  if (albumId) {
+    if (albumId in store.albums) genre = store.albums[albumId];
+    else {
+      const album = await deezer(`https://api.deezer.com/album/${albumId}`);
+      const raw = album?.genres?.data?.[0]?.name || '';
+      genre = GENRE_NAMES[raw] || raw;
+      store.albums[albumId] = genre;
+    }
+  }
+  store.songs[song.id] = genre;
+  saveGenres();
+  return genre;
+}
+async function playlistGenres(songs) {
+  const list = (Array.isArray(songs) ? songs : []).filter((x) => x && /^[\w-]{11}$/.test(x.id));
+  const MAX = 60;
+  const step = Math.max(1, list.length / MAX);
+  const sample = [];
+  for (let i = 0; i < list.length && sample.length < MAX; i += step) sample.push(list[Math.floor(i)]);
+  const counts = {};
+  let matched = 0, next = 0;
+  async function worker() {
+    while (next < sample.length) {
+      const song = sample[next++];
+      let g = '';
+      try { g = await genreOfSong(song); } catch { /* skip this song */ }
+      if (g) { counts[g] = (counts[g] || 0) + 1; matched++; }
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
+  const genres = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, share: n / matched }));
+  return { genres, matched, sampled: sample.length };
+}
+ipcMain.handle('genre:playlist', wrap(playlistGenres));
+
 ipcMain.handle('stats:get', wrap(async () => statsSummary()));
 ipcMain.handle('yt:like', wrap(setLiked));
 ipcMain.handle('pl:add', wrap(playlistAdd));

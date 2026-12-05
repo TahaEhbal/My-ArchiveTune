@@ -118,7 +118,7 @@ function renderPage(title, page, keepScroll) {
   const allSongs = state.sections.flatMap((s) => s.items).filter((x) => (x.kind || 'song') === 'song');
   if (page.header?.title) {
     if (!page.header.thumbnail) page.header.thumbnail = big(allSongs.find((s) => s.thumbnail)?.thumbnail || '');
-    html += `<div class="phead">${page.header.thumbnail ? `<img src="${esc(page.header.thumbnail)}" alt="" />` : ''}<div><div class="pk">${esc(page.kindLabel || '')}</div><div class="pt">${esc(page.header.title)}</div><div class="a">${esc(page.header.subtitle || '')}</div></div></div>`;
+    html += `<div class="phead">${page.header.thumbnail ? `<img src="${esc(page.header.thumbnail)}" alt="" />` : ''}<div><div class="pk">${esc(page.kindLabel || '')}</div><div class="pt">${esc(page.header.title)}</div><div class="a">${esc(page.header.subtitle || '')}</div>${page.kindLabel === 'Playlist' && allSongs.length >= 3 ? genreHtml(page.genreInfo) : ''}</div></div>`;
   }
   if (allSongs.length && (page.header?.title || state.sections.length === 1)) {
     html += `<div class="actions"><button class="bigplay" data-playall="1" title="Shuffle play">${ic('play')}</button><button class="pill" data-dlall="1" title="Save these songs for offline">${ic('download')} Download</button>${page.syncable ? `<button class="pill" data-refresh="1" title="Build a fresh list">${ic('repeat')} Refresh</button><button class="pill" data-sync="1" title="Create or update this playlist on your YouTube account">${ic('sync')} Sync to my account</button>` : ''}<span class="hint">${allSongs.length} songs</span></div>`;
@@ -143,9 +143,34 @@ function renderPage(title, page, keepScroll) {
   });
   $('list').innerHTML = html || '<div class="msg">Nothing here yet.</div>';
   if (!keepScroll) $('scroll').scrollTop = 0;
+  if (page.kindLabel === 'Playlist' && allSongs.length >= 3 && !page.genreInfo && !page.genreLoading) loadGenres(page, allSongs);
   if (nav.current?.id === 'queue') {
     document.querySelectorAll('#list .row').forEach((r, n) => { if (n > 0) r.draggable = true; }); // the playing song stays on top
   }
+}
+// ---------- playlist genre summary ----------
+const GENRE_COLORS = ['var(--accent)', '#e0a3ff', '#7dd3fc', '#fca5a5', '#fde68a', '#86efac'];
+function genreHtml(info) {
+  if (!info) return '<div class="genres" id="genres"><span class="gload">Working out the genres…</span></div>';
+  const list = info.genres || [];
+  if (!list.length) return '<div class="genres" id="genres"></div>';
+  const top = list.slice(0, 5);
+  const rest = Math.max(0, 1 - top.reduce((a, g) => a + g.share, 0));
+  const pct = (x) => Math.round(x * 100);
+  const bar = top.map((g, i) => `<i style="width:${g.share * 100}%;background:${GENRE_COLORS[i]}"></i>`).join('') + (rest > 0.005 ? `<i style="width:${rest * 100}%;background:#ffffff22"></i>` : '');
+  const chips = top.map((g, i) => `<span class="gchip"><b style="background:${GENRE_COLORS[i]}"></b>${esc(g.name)} <em>${pct(g.share)}%</em></span>`).join('');
+  return `<div class="genres" id="genres" title="Based on ${info.matched} of the songs, matched on Deezer"><div class="gmain">Mostly <strong>${esc(top[0].name)}</strong></div><div class="gbar">${bar}</div><div class="gchips">${chips}</div></div>`;
+}
+function loadGenres(page, songs) {
+  page.genreLoading = true;
+  window.api.playlistGenres(songs.map(({ id, title, artist }) => ({ id, title, artist })))
+    .then((r) => { page.genreInfo = r.ok ? r.data : { genres: [] }; })
+    .catch(() => { page.genreInfo = { genres: [] }; })
+    .finally(() => {
+      page.genreLoading = false;
+      const el = $('genres');
+      if (el && state.sections === page.sections) el.outerHTML = genreHtml(page.genreInfo);
+    });
 }
 function cardSong(c, si, i) {
   return `<div class="card-i" data-s="${si}" data-i="${i}">
@@ -233,8 +258,8 @@ const VIEWS = {
     const inner = d.load;
     d.load = async () => {
       const p = await inner();
-      // The big "New releases / Charts / Moods" buttons are replaced by a real New releases shelf below.
-      p.sections = (p.sections || []).map((s) => ({ ...s, items: s.items.filter((i) => !(i.kind === 'mood' && /moods|genres|new releases|charts/i.test(i.title))) })).filter((s) => s.items.length);
+      // The big "New releases / Moods" buttons are replaced by a real New releases shelf below; Charts stays (it left the sidebar).
+      p.sections = (p.sections || []).map((s) => ({ ...s, items: s.items.filter((i) => !(i.kind === 'mood' && /moods|genres|new releases/i.test(i.title))) })).filter((s) => s.items.length);
       return p;
     };
     d.after = async () => {

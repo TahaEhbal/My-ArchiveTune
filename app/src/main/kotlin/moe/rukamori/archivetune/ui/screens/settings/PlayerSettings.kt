@@ -473,7 +473,7 @@ fun PlayerSettings(navController: NavController) {
                     )
                 }
 
-                item {
+                item(visible = false) { // hidden: not used in this build
                     SwitchPreference(
                         title = { Text(stringResource(R.string.usb_bit_perfect)) },
                         description = stringResource(R.string.usb_bit_perfect_desc),
@@ -670,7 +670,7 @@ fun PlayerSettings(navController: NavController) {
                     )
                 }
 
-                item {
+                item(visible = false) { // hidden: not used in this build
                     SwitchPreference(
                         title = { Text(stringResource(R.string.external_downloader)) },
                         description = stringResource(R.string.external_downloader_desc),
@@ -680,7 +680,7 @@ fun PlayerSettings(navController: NavController) {
                     )
                 }
 
-                item {
+                item(visible = false) { // hidden: not used in this build
                     PreferenceEntry(
                         title = { Text(stringResource(R.string.external_downloader_package)) },
                         description = externalDownloaderPackage.ifEmpty { stringResource(R.string.external_downloader_package_desc) },
