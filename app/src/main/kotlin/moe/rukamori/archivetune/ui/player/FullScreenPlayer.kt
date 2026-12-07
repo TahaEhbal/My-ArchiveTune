@@ -83,18 +83,24 @@ fun FullScreenPlayer(
 ) {
     BackHandler(onBack = onExit)
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Stored lyrics can be LRC, Apple-style TTML (XML) or plain text; read each the way the lyrics screen does.
+    val text = lyricsText?.takeIf { it.isNotBlank() && it.trim() != "LYRICS_NOT_FOUND" }
+    val isTtml = remember(text) { text != null && LyricsUtils.isTtml(text) }
     val lines =
-        remember(lyricsText) {
-            lyricsText
-                ?.takeIf { it.isNotBlank() }
-                ?.let { runCatching { LyricsUtils.parseLyrics(it) }.getOrNull() }
+        remember(text) {
+            text
+                ?.let { runCatching { if (isTtml) LyricsUtils.parseTtml(it) else LyricsUtils.parseLyrics(it) }.getOrNull() }
                 .orEmpty()
                 .filter { it.text.isNotBlank() }
         }
     val synced = lines.size > 1 && lines.any { it.time > 0L }
     val plainLines =
-        remember(lyricsText, synced) {
-            if (synced) emptyList() else lyricsText.orEmpty().lines().map { it.replace(Regex("^\\[[^]]*]"), "").trim() }.filter { it.isNotBlank() }
+        remember(text, synced) {
+            when {
+                synced || text == null -> emptyList()
+                isTtml -> lines.map { it.text.trim() } // never show the raw XML
+                else -> text.lines().map { it.replace(Regex("^\\[[^]]*]"), "").trim() }.filter { it.isNotBlank() }
+            }
         }
     val currentIndex = if (synced) LyricsUtils.findCurrentLineIndex(lines, position + lyricsSyncOffset.toLong()) else -1
 
