@@ -254,7 +254,7 @@ private fun DraggableCard(
                         offsetX.snapTo(offsetX.value + drag.x)
                         offsetY.snapTo(offsetY.value + drag.y)
                     }
-                },
+                }
             },
         cleanup = cleanup,
         dragFraction = (offsetX.value / (widthPx * 0.3f)).coerceIn(-1f, 1f),
