@@ -30,7 +30,6 @@ import kotlinx.coroutines.sync.withLock
 import moe.rukamori.archivetune.constants.DataSyncIdKey
 import moe.rukamori.archivetune.innertube.PlaybackAuthState
 import moe.rukamori.archivetune.innertube.YouTube
-import moe.rukamori.archivetune.innertube.models.YouTubeClient
 import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiException
 import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiFailureKind
 import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiNetworkConfiguration
@@ -377,7 +376,13 @@ class ResolveAudioStreamUseCase
             priority: StreamResolutionPriority,
         ): ResolvedAudioStream {
             // A song whose stream the CDN keeps refusing goes straight to the progressive route.
-            if (recentlyRejected(request.mediaId)) {
+            if (System.currentTimeMillis() < webRoutesBlockedUntil) {
+                try {
+                    progressiveFallback(request)?.let { return it }
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                }
+            } else if (recentlyRejected(request.mediaId)) {
                 try {
                     progressiveFallback(request)?.let { return it }
                 } catch (failure: Exception) {
@@ -388,7 +393,11 @@ class ResolveAudioStreamUseCase
                 resolveUncachedPrimary(request, priority)
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                // Every web route gave no usable audio: try the tokenless progressive client.
+                if (isWebBlock(failure)) {
+                    webRoutesBlockedUntil = System.currentTimeMillis() + WEB_BLOCK_COOLDOWN_MS
+                    Timber.tag(TAG).w("YouTube is blocking web routes on this network; using tokenless routes for 15 min")
+                }
+                // Every web route gave no usable audio: try the tokenless clients.
                 Timber.tag(TAG).w(failure, "Web stream routes failed for %s; trying progressive fallback", request.mediaId)
                 val fallback =
                     try {
@@ -420,92 +429,32 @@ class ResolveAudioStreamUseCase
             return entry[0] >= 2
         }
 
-        /**
-         * Last resort, from Metrolist's InnerTubeX benchmarks: IOS_PRODUCER (client 92) needs no PO
-         * token, login or signature, and returns a direct muxed itag 18 (360p video + AAC) that
-         * downloads and seeks normally. Lower audio quality, but the song plays.
-         */
+        /** Last resort that needs no token: see [TokenlessStreamClient]. */
         private suspend fun progressiveFallback(request: AudioStreamRequest): ResolvedAudioStream? {
-            val client = IOS_PRODUCER
             // Without a visitor ID, YouTube often answers anonymous requests with "confirm you're not a bot".
             val visitorData =
                 YouTube.visitorData().getOrNull()?.trim()?.takeIf(String::isNotBlank)
                     ?: request.authState.visitorData
-            val authState =
-                if (visitorData == null) PlaybackAuthState.EMPTY else PlaybackAuthState.EMPTY.copy(visitorData = visitorData).normalized()
-            val response =
-                YouTube
-                    .player(
-                        videoId = request.mediaId,
-                        playlistId = request.playlistId,
-                        client = client,
-                        setLogin = false,
-                        authState = authState,
-                    ).getOrElse { failure ->
-                        if (failure is CancellationException) throw failure
-                        Timber.tag(TAG).w("Progressive fallback request failed for %s: %s", request.mediaId, failure.toString().take(200))
-                        return null
-                    }
-            val status = response.playabilityStatus
-            if (!status.status.equals("OK", ignoreCase = true)) {
-                Timber.tag(TAG).w(
-                    "Progressive fallback refused for %s: %s %s (visitorId=%s)",
-                    request.mediaId, status.status, status.reason.orEmpty(), visitorData != null,
-                )
-                return null
-            }
-            val streaming =
-                response.streamingData ?: run {
-                    Timber.tag(TAG).w("Progressive fallback for %s returned no streamingData", request.mediaId)
-                    return null
-                }
-            Timber.tag(TAG).i(
-                "Progressive fallback for %s: %d muxed, %d adaptive, %d with direct url",
-                request.mediaId, streaming.formats.orEmpty().size, streaming.adaptiveFormats.size,
-                (streaming.formats.orEmpty() + streaming.adaptiveFormats).count { !it.url.isNullOrBlank() },
-            )
-            val format =
-                streaming.adaptiveFormats
-                    .filter { it.isAudio && it.mimeType.startsWith("audio/") && !it.url.isNullOrBlank() }
-                    .maxByOrNull { it.bitrate }
-                    ?: streaming.formats.orEmpty()
-                        .filter { !it.url.isNullOrBlank() && it.audioSampleRate != null }
-                        .maxByOrNull { it.bitrate }
-                    ?: return null
-            val url = format.url ?: return null
-            Timber.tag(TAG).i("Using progressive fallback for %s itag=%d", request.mediaId, format.itag)
-            val codecs = Regex("codecs=\"([^\"]+)\"").find(format.mimeType)?.groupValues?.get(1).orEmpty()
-            return ResolvedAudioStream(
-                url = url,
-                requestHeaders = mapOf("User-Agent" to client.userAgent),
-                formatId = format.itag,
-                mimeType = format.mimeType.substringBefore(';').trim(),
-                codecs = codecs,
-                bitrate = format.bitrate,
-                sampleRate = format.audioSampleRate,
-                contentLength = format.contentLength ?: -1L,
-                expiresAtMs = System.currentTimeMillis() + (streaming.expiresInSeconds ?: 1800).coerceAtLeast(60) * 1000L,
-                authFingerprint = authState.streamCacheFingerprint,
-                source = StreamSource.YOUTUBEI,
-                title = response.videoDetails?.title,
-                durationSeconds = response.videoDetails?.lengthSeconds?.toIntOrNull(),
-                loudnessDb = format.loudnessDb,
-                playbackTrackingUrl = response.playbackTracking?.videostatsPlaybackUrl?.baseUrl,
+            return TokenlessStreamClient.resolve(
+                videoId = request.mediaId,
+                playlistId = request.playlistId,
+                visitorData = visitorData,
+                authFingerprint = PlaybackAuthState.EMPTY.streamCacheFingerprint,
             )
         }
 
-        private val IOS_PRODUCER =
-            YouTubeClient(
-                clientName = "IOS_PRODUCER",
-                clientVersion = "0.10",
-                clientId = "92",
-                userAgent = "com.google.ios.youtubeproducer/0.10 (iPhone16,2; U; CPU iOS 18_6_2 like Mac OS X;)",
-                osName = "iPhone",
-                osVersion = "18.6.2.22G100",
-                deviceMake = "Apple",
-                deviceModel = "iPhone16,2",
-                friendlyName = "iOS Producer progressive",
-            )
+        // After Google's "unusual traffic" page or YouTube's bot block, the web routes are skipped for a
+        // while: retrying them only makes new token generators, which hits YouTube again and keeps the
+        // network flagged for longer.
+        @Volatile
+        private var webRoutesBlockedUntil = 0L
+
+        private fun isWebBlock(failure: Throwable): Boolean =
+            generateSequence(failure) { it.cause }.take(8).any {
+                it is YTPlayerUtils.BotDetectionPlaybackException ||
+                    it.message.orEmpty().contains("rate-limiting", ignoreCase = true) ||
+                    it.message.orEmpty().contains("unusual traffic", ignoreCase = true)
+            }
 
         private suspend fun resolveUncachedPrimary(
             request: AudioStreamRequest,
@@ -692,5 +641,6 @@ class ResolveAudioStreamUseCase
             const val STREAM_EXPIRY_SAFETY_MS = 60_000L
             const val MAX_CACHE_ENTRIES = 256
             const val REJECTION_WINDOW_MS = 10 * 60_000L
+            const val WEB_BLOCK_COOLDOWN_MS = 15 * 60_000L
         }
     }
