@@ -371,7 +371,19 @@ class HomeViewModel
                     homePage = page,
                     allowStructuralFallback = replaceCommunitySection || communitySection.value == null,
                 )
-            homePage.value = prepared.homePage
+            // Podcasts are removed from this build: drop podcast shows and episodes from home sections.
+            homePage.value =
+                prepared.homePage.copy(
+                    sections =
+                        prepared.homePage.sections.mapNotNull { section ->
+                            val items =
+                                section.items.filterNot {
+                                    it is moe.rukamori.archivetune.innertube.models.PodcastItem ||
+                                        it is moe.rukamori.archivetune.innertube.models.EpisodeItem
+                                }
+                            if (items.isEmpty() && section.items.isNotEmpty()) null else section.copy(items = items)
+                        },
+                )
             val newCommunitySection = prepared.communitySection
             if (newCommunitySection != null) {
                 updateCommunitySection(newCommunitySection)

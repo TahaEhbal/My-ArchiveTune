@@ -136,6 +136,21 @@ fun NavGraphBuilder.navigationBuilder(
     composable("stats") {
         StatsScreen(navController)
     }
+    composable("swipe") {
+        moe.rukamori.archivetune.ui.screens.swipe.SwipeScreen(navController)
+    }
+    composable(
+        route = "swipe/{playlistId}",
+        arguments = listOf(navArgument("playlistId") { type = NavType.StringType }),
+    ) {
+        moe.rukamori.archivetune.ui.screens.swipe.SwipeScreen(navController)
+    }
+    composable(
+        route = "split_genre/{playlistId}",
+        arguments = listOf(navArgument("playlistId") { type = NavType.StringType }),
+    ) {
+        moe.rukamori.archivetune.ui.screens.swipe.SplitByGenreScreen(navController)
+    }
     composable("news") {
         NewsScreen(navController)
     }

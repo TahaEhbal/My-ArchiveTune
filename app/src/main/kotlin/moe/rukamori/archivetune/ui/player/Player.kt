@@ -1004,7 +1004,8 @@ fun BottomSheetPlayer(
                 if (!state.isExpandedOrExpanding) {
                     state.expandSoft()
                 }
-                queueViewModel.openQueue()
+                // The queue is gone in this build: the queue buttons open the full-screen player.
+                playerConnection.aodModeEnabled.value = true
             }
         }
 
@@ -2045,7 +2046,8 @@ fun BottomSheetPlayer(
                 artists = emptyList(),
                 duration = 0,
             )
-            AodPlayerScreen(
+            // The old AOD state now drives the PC-style full-screen player.
+            FullScreenPlayer(
                 mediaMetadata = metadata,
                 isPlaying = isPlaying,
                 position = position,
@@ -2053,14 +2055,14 @@ fun BottomSheetPlayer(
                 sliderPosition = sliderPosition,
                 canSkipPrevious = canSkipPrevious,
                 canSkipNext = canSkipNext,
-                thumbnailCornerRadius = thumbnailCornerRadius,
+                lyricsText = currentLyricsEntity?.lyrics,
+                lyricsSyncOffset = lyricsSyncOffset,
                 onPlayPause = { playerConnection.player.togglePlayPause() },
                 onSkipPrevious = playerConnection::seekToPrevious,
                 onSkipNext = playerConnection::seekToNext,
                 onSeek = { sliderPosition = it },
                 onSeekFinished = onSliderValueChangeFinished,
                 onExit = { playerConnection.aodModeEnabled.value = false },
-                lyricsText = currentLyricsEntity?.lyrics,
             )
         }
     }
@@ -2499,7 +2501,7 @@ private fun LittlePlayerContent(
                 Spacer(Modifier.width((18f * scale).dp))
 
                 Icon(
-                    painter = painterResource(R.drawable.queue_music),
+                    painter = painterResource(R.drawable.fullscreen),
                     contentDescription = null,
                     tint = textColor.copy(alpha = 0.78f),
                     modifier =

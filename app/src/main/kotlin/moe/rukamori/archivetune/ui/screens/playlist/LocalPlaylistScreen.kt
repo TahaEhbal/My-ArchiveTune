@@ -930,6 +930,19 @@ fun LocalPlaylistScreen(
                                     key = "local:${playlist.playlist.id}",
                                     songs = remember(songs) { songs.map { moe.rukamori.archivetune.ui.component.GenreSong(it.song.song.id, it.song.song.title, it.song.artists.firstOrNull()?.name.orEmpty()) } },
                                 )
+                                if (playlist.playlist.isEditable && songs.size > 1) {
+                                    androidx.compose.foundation.layout.Row(
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        androidx.compose.material3.FilledTonalButton(
+                                            onClick = { navController.navigate("swipe/${playlist.playlist.id}") },
+                                        ) { Text("Clean up") }
+                                        androidx.compose.material3.FilledTonalButton(
+                                            onClick = { navController.navigate("split_genre/${playlist.playlist.id}") },
+                                        ) { Text("Split by genre") }
+                                    }
+                                }
                             }
                         }
                     }

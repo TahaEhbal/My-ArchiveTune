@@ -223,7 +223,14 @@ class OnlineSearchViewModel
                                 summaries =
                                     contentFilteredPage.summaries.mapNotNull { summary ->
                                         summary
-                                            .copy(items = filterAiContent(summary.items, aiContentFilterPolicy))
+                                            .copy(
+                                                items =
+                                                    filterAiContent(summary.items, aiContentFilterPolicy)
+                                                        .filterNot {
+                                                            it is moe.rukamori.archivetune.innertube.models.PodcastItem ||
+                                                                it is moe.rukamori.archivetune.innertube.models.EpisodeItem
+                                                        },
+                                            )
                                             .takeIf { filteredSummary -> filteredSummary.items.isNotEmpty() }
                                     },
                             )

@@ -179,7 +179,7 @@ fun ArtistMenu(
             MenuPrimaryActions(actions = primaryActions)
         },
     ) {
-        MenuSection(title = stringResource(R.string.menu_section_library)) {
+        if (false) MenuSection(title = stringResource(R.string.menu_section_library)) { // speed dial removed
             action(
                 title = stringResource(if (isInSpeedDial) R.string.remove_from_speed_dial else R.string.pin_to_speed_dial),
                 icon = if (isInSpeedDial) R.drawable.bookmark_filled else R.drawable.bookmark,

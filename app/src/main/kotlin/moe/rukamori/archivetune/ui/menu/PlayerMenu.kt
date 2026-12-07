@@ -414,6 +414,7 @@ fun PlayerMenu(
             add(
                 MenuAction(
                     label = stringResource(if (isInSpeedDial) R.string.remove_from_speed_dial else R.string.pin_to_speed_dial),
+                    hidden = true,
                     icon = if (isInSpeedDial) R.drawable.bookmark_filled else R.drawable.bookmark,
                     active = isInSpeedDial,
                     onClick = {
@@ -456,13 +457,9 @@ fun PlayerMenu(
             if (isQueueTrigger != true) {
                 add(
                     MenuAction(
-                        label = stringResource(R.string.aod_mode),
-                        icon = R.drawable.bedtime,
-                        active = aodFeatureEnabled,
+                        label = "Full screen",
+                        icon = R.drawable.fullscreen,
                         onClick = {
-                            if (!aodFeatureEnabled) {
-                                onAodFeatureEnabledChange(true)
-                            }
                             playerConnection.aodModeEnabled.value = true
                             onDismiss()
                         },

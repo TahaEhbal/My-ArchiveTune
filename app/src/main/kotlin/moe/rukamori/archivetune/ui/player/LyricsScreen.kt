@@ -1224,7 +1224,7 @@ private fun AppleMusicControls(
             )
             if (onQueueClick != null) {
                 AppleMusicTransportButton(
-                    iconRes = R.drawable.queue_music,
+                    iconRes = R.drawable.fullscreen,
                     contentDescription = stringResource(R.string.queue),
                     iconSize = 24.dp,
                     touchSize = 48.dp,

@@ -267,6 +267,7 @@ fun YouTubeSongMenu(
         listOf(
             MenuAction(
                 label = stringResource(R.string.play_next),
+                hidden = true,
                 icon = R.drawable.playlist_play,
                 onClick = {
                     onDismiss()
@@ -275,6 +276,7 @@ fun YouTubeSongMenu(
             ),
             MenuAction(
                 label = stringResource(R.string.add_to_queue),
+                hidden = true,
                 icon = R.drawable.queue_music,
                 onClick = {
                     onDismiss()
@@ -314,6 +316,7 @@ fun YouTubeSongMenu(
             ),
             MenuAction(
                 label = stringResource(if (isInSpeedDial) R.string.remove_from_speed_dial else R.string.pin_to_speed_dial),
+                hidden = true,
                 icon = if (isInSpeedDial) R.drawable.bookmark_filled else R.drawable.bookmark,
                 active = isInSpeedDial,
                 onClick = {

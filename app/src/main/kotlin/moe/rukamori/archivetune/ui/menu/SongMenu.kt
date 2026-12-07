@@ -426,6 +426,7 @@ fun SongMenu(
             add(
                 MenuAction(
                     label = playNextText,
+                    hidden = true,
                     icon = R.drawable.playlist_play,
                     onClick = {
                         onDismiss()
@@ -436,6 +437,7 @@ fun SongMenu(
             add(
                 MenuAction(
                     label = addToQueueText,
+                    hidden = true,
                     icon = R.drawable.queue_music,
                     onClick = {
                         onDismiss()
@@ -489,6 +491,7 @@ fun SongMenu(
             ),
             MenuAction(
                 label = speedDialText,
+                hidden = true,
                 icon = if (isInSpeedDial) R.drawable.bookmark_filled else R.drawable.bookmark,
                 active = isInSpeedDial,
                 onClick = {

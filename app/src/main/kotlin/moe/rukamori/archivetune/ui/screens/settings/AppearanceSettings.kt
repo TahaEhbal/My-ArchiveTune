@@ -999,7 +999,7 @@ fun AppearanceSettings(navController: NavController) {
                     )
                 }
 
-                item {
+                item(visible = false) { // AOD mode was replaced by the full-screen player
                     PreferenceEntry(
                         title = { Text(stringResource(R.string.aod_customize_title)) },
                         description = stringResource(R.string.aod_customize_entry_desc),

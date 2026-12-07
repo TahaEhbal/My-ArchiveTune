@@ -367,7 +367,7 @@ private fun HomeContent(
                             .fillMaxWidth()
                             .align(Alignment.TopCenter),
                 ) {
-                    if (uiState.showCategoryChips) {
+                    if (false && uiState.showCategoryChips) { // category chips row removed
                         item(
                             key = "home_category_chips",
                             contentType = "category_chips",
@@ -476,7 +476,7 @@ private fun HomeContent(
                         }
                     }
 
-                    if (uiState.speedDialItems.isNotEmpty()) {
+                    if (false && uiState.speedDialItems.isNotEmpty()) { // speed dial removed
                         sectionSpacer("speed_dial")
                         item(
                             key = "home_speed_dial_header",

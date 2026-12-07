@@ -1032,7 +1032,7 @@ private fun V11ActionToolbar(
         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(toolbarContainerColor = palette.accent),
     ) {
         IconButton(onClick = onQueueClick, shapes = IconButtonDefaults.shapes(), colors = iconColors) {
-            Icon(painterResource(R.drawable.queue_music), contentDescription = stringResource(R.string.queue))
+            Icon(painterResource(R.drawable.fullscreen), contentDescription = stringResource(R.string.queue))
         }
         IconButton(onClick = onLyricsClick, shapes = IconButtonDefaults.shapes(), colors = iconColors) {
             Icon(painterResource(R.drawable.lyrics), contentDescription = stringResource(R.string.lyrics))

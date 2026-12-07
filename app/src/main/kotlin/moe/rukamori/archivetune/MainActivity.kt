@@ -456,6 +456,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestAodMode(requireAutoStart: Boolean = false) {
+        // AOD mode is gone: the full-screen player only opens from the player menu.
+        return
         aodPreferenceReadJob?.cancel()
         aodPreferenceReadJob =
             lifecycleScope.launch {
@@ -2578,7 +2580,7 @@ class MainActivity : ComponentActivity() {
                                                         navController.navigate(MusicRecognitionRoute)
                                                     },
                                                     onMusicTogetherClick = {
-                                                        navController.navigate("settings/music_together")
+                                                        navController.navigate("swipe")
                                                     },
                                                 )
                                             }
@@ -3361,6 +3363,14 @@ private fun HomeOverflowFab(
             },
             icon = { Icon(painterResource(R.drawable.mic), contentDescription = null) },
             text = { Text(stringResource(R.string.music_recognition)) },
+        )
+        FloatingActionButtonMenuItem(
+            onClick = {
+                onExpandedChange(false)
+                onMusicTogetherClick() // opens the Swipe page
+            },
+            icon = { Icon(painterResource(R.drawable.favorite), contentDescription = null) },
+            text = { Text("Swipe") },
         )
         FloatingActionButtonMenuItem(
             onClick = {

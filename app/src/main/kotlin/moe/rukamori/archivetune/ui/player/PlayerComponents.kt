@@ -3668,7 +3668,7 @@ private fun V9Header(
                 onClick = onLyricsClick,
             )
             V9HeaderButton(
-                iconRes = R.drawable.queue_music,
+                iconRes = R.drawable.fullscreen,
                 contentDescription = stringResource(R.string.queue),
                 containerColor = containerColor,
                 iconColor = iconColor,

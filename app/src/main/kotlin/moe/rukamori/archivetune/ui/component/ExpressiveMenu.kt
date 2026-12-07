@@ -125,6 +125,7 @@ data class MenuAction(
     val enabled: Boolean = true,
     val active: Boolean = false,
     val busy: Boolean = false,
+    val hidden: Boolean = false,
 )
 
 fun NewAction.toMenuAction(): MenuAction =
@@ -463,6 +464,8 @@ fun MenuPrimaryActions(
     actions: List<MenuAction>,
     modifier: Modifier = Modifier,
 ) {
+    @Suppress("NAME_SHADOWING")
+    val actions = actions.filterNot { it.hidden }
     val primary = actions.firstOrNull() ?: return
     val secondary = actions.drop(1)
     val height = ButtonDefaults.MediumContainerHeight
@@ -528,6 +531,8 @@ fun MenuQuickActions(
     actions: List<MenuAction>,
     modifier: Modifier = Modifier,
 ) {
+    @Suppress("NAME_SHADOWING")
+    val actions = actions.filterNot { it.hidden }
     if (actions.isEmpty()) return
 
     BoxWithConstraints(

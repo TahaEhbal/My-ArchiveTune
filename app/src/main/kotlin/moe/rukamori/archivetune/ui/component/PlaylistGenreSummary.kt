@@ -109,6 +109,40 @@ object PlaylistGenres {
 
     fun cached(key: String): GenreSummary? = summaries[key]
 
+    /** Genre of every song ("" when Deezer doesn't know it), for splitting a playlist. */
+    suspend fun genresFor(
+        context: Context,
+        songs: List<GenreSong>,
+        onProgress: (done: Int, total: Int) -> Unit,
+    ): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val gate = Semaphore(3)
+            val done = java.util.concurrent.atomic.AtomicInteger(0)
+            val result = ConcurrentHashMap<String, String>()
+            coroutineScope {
+                songs
+                    .map { song ->
+                        async {
+                            gate.withPermit {
+                                val genre =
+                                    try {
+                                        genreOf(prefs, song)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        null
+                                    }
+                                result[song.id] = genre.orEmpty()
+                                val n = done.incrementAndGet()
+                                if (n % 4 == 0 || n == songs.size) onProgress(n, songs.size)
+                            }
+                        }
+                    }.awaitAll()
+            }
+            result
+        }
+
     suspend fun summarize(
         context: Context,
         key: String,
@@ -210,8 +244,24 @@ object PlaylistGenres {
         return data?.firstOrNull() as? JsonObject
     }
 
+    // Deezer allows about 50 requests per 5 seconds: keep to ~8 a second across all lookups.
+    private val slotLock = Any()
+    private var nextSlot = 0L
+
+    private fun waitForSlot() {
+        val wait =
+            synchronized(slotLock) {
+                val now = System.currentTimeMillis()
+                val at = maxOf(now, nextSlot)
+                nextSlot = at + 125
+                at - now
+            }
+        if (wait > 0) Thread.sleep(wait)
+    }
+
     private fun get(url: String): JsonElement? {
-        repeat(3) {
+        repeat(4) {
+            waitForSlot()
             val request = Request.Builder().url(url).header("User-Agent", "ArchiveTune").build()
             val body =
                 client.newCall(request).execute().use { response ->
@@ -221,9 +271,9 @@ object PlaylistGenres {
             val json = Json.parseToJsonElement(body)
             val code = ((json as? JsonObject)?.get("error") as? JsonObject)?.get("code")?.prim()?.intOrNull
             if (code != 4) return json // 4 = Deezer rate limit: wait and try again
-            Thread.sleep(1500)
+            Thread.sleep(2000)
         }
-        return null
+        throw java.io.IOException("Deezer is busy") // not cached, so it's tried again next time
     }
 
     private fun JsonElement.prim(): JsonPrimitive? = this as? JsonPrimitive

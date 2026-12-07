@@ -386,7 +386,7 @@ fun QueueCollapsedContentV2(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.queue_music),
+                    painter = painterResource(id = R.drawable.fullscreen),
                     contentDescription = null,
                     modifier = Modifier.size(iconSize),
                     tint = textBackgroundColor,
@@ -544,7 +544,7 @@ fun QueueCollapsedContentV3(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.queue_music),
+                        painter = painterResource(id = R.drawable.fullscreen),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                         tint = textBackgroundColor.copy(alpha = 0.7f),
@@ -658,7 +658,7 @@ fun QueueCollapsedContentV1(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.queue_music),
+                        painter = painterResource(id = R.drawable.fullscreen),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                         tint = textBackgroundColor,
@@ -771,7 +771,7 @@ fun QueueCollapsedContentV4(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.queue_music),
+                        painter = painterResource(id = R.drawable.fullscreen),
                         contentDescription = null,
                         modifier = Modifier.size(iconSize),
                         tint = textBackgroundColor,
@@ -875,7 +875,7 @@ fun QueueCollapsedContentV7(
             }
             IconButton(onClick = onExpandQueue, modifier = Modifier.size(48.dp)) {
                 Icon(
-                    painter = painterResource(R.drawable.queue_music),
+                    painter = painterResource(R.drawable.fullscreen),
                     contentDescription = stringResource(R.string.queue),
                     tint = textBackgroundColor,
                     modifier = Modifier.size(25.dp),
@@ -950,7 +950,7 @@ fun QueueCollapsedContentV8(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.queue_music),
+                            painter = painterResource(id = R.drawable.fullscreen),
                             contentDescription = null,
                             modifier = Modifier.size(iconSize),
                             tint = textBackgroundColor,
@@ -1281,7 +1281,7 @@ fun QueueCollapsedContentV10(
                 accent = accent,
                 field = field,
                 isFirst = true,
-                iconResId = R.drawable.queue_music,
+                iconResId = R.drawable.fullscreen,
                 contentDescription = stringResource(R.string.queue),
             )
             // 2. Shuffle (toggle)

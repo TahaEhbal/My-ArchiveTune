@@ -132,6 +132,7 @@ fun LibraryScreen(
             libraryChipOrderPreference
                 .toLibraryFilterOrder()
                 .filter { filter -> showSpotifyPlaylists || filter != LibraryFilter.SPOTIFY }
+                .filter { filter -> filter != LibraryFilter.PODCASTS } // podcasts removed
         }
 
     if (showTagsManagementDialog) {
