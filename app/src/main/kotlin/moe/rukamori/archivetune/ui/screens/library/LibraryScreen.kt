@@ -133,6 +133,7 @@ fun LibraryScreen(
                 .toLibraryFilterOrder()
                 .filter { filter -> showSpotifyPlaylists || filter != LibraryFilter.SPOTIFY }
                 .filter { filter -> filter != LibraryFilter.PODCASTS } // podcasts removed
+                .filter { filter -> filter != LibraryFilter.ALBUMS && filter != LibraryFilter.ARTISTS } // simpler library
         }
 
     if (showTagsManagementDialog) {

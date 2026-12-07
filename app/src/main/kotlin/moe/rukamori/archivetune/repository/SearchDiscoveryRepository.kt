@@ -25,6 +25,7 @@ import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.innertube.pages.ChartsPage
 import moe.rukamori.archivetune.innertube.pages.MoodAndGenres
+import moe.rukamori.archivetune.utils.withoutUnwanted
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -64,7 +65,7 @@ class SearchDiscoveryRepository
 
                         Result.success(
                             SearchDiscoveryData(
-                                moodAndGenres = explorePage.moodAndGenres,
+                                moodAndGenres = explorePage.moodAndGenres.withoutUnwanted(),
                                 newReleaseAlbums = explorePage.newReleaseAlbums,
                                 chartSections = chartsPage.sections,
                                 suggestedSongs = suggestedSongsDeferred.await(),

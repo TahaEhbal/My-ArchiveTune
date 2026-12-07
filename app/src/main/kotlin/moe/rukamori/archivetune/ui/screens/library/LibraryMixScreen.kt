@@ -244,7 +244,7 @@ fun LibraryMixScreen(
                 }
 
                 val mostPlayedState = mostPlayedAlbumUiState
-                if (mostPlayedState is MostPlayedAlbumUiState.Success) {
+                if (false && mostPlayedState is MostPlayedAlbumUiState.Success) { // simpler library
                     item(key = "most_played_album", contentType = "spotlight") {
                         val album = mostPlayedState.album
                         MostPlayedAlbumSpotlight(
@@ -355,7 +355,7 @@ fun LibraryMixScreen(
                     }
                 }
 
-                if (albums.isNotEmpty()) {
+                if (false && albums.isNotEmpty()) { // simpler library
                     item(key = "your_albums", contentType = "media_row") {
                         LibraryMixSection(
                             title = stringResource(R.string.library_your_albums),
@@ -385,7 +385,7 @@ fun LibraryMixScreen(
                     }
                 }
 
-                if (artists.isNotEmpty()) {
+                if (false && artists.isNotEmpty()) { // simpler library
                     item(key = "your_artists", contentType = "artist_row") {
                         LibraryMixSection(
                             title = stringResource(R.string.your_artists),
@@ -482,45 +482,14 @@ private fun LibraryQuickAccessBento(
                         .weight(1f)
                         .fillMaxHeight(),
             )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                QuickAccessTile(
-                    title = stringResource(R.string.offline_shortcut),
-                    subtitle = stringResource(R.string.downloaded_desc),
-                    iconRes = R.drawable.offline,
-                    accent = MaterialTheme.colorScheme.secondary,
-                    onClick = onOpenDownloaded,
-                )
-                QuickAccessTile(
-                    title = stringResource(R.string.cached),
-                    subtitle = stringResource(R.string.instant_playback),
-                    iconRes = R.drawable.cached,
-                    accent = MaterialTheme.colorScheme.tertiary,
-                    onClick = onOpenCached,
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+            // Simpler library: just Liked songs and Downloads (cached, local files and top 50 removed).
             QuickAccessTile(
-                title = stringResource(R.string.local_files),
-                subtitle = stringResource(R.string.on_device),
-                iconRes = R.drawable.snippet_folder,
+                title = stringResource(R.string.offline_shortcut),
+                subtitle = stringResource(R.string.downloaded_desc),
+                iconRes = R.drawable.offline,
                 accent = MaterialTheme.colorScheme.secondary,
-                onClick = onOpenLocal,
-                modifier = Modifier.weight(1f),
-            )
-            QuickAccessTile(
-                title = "${stringResource(R.string.my_top)} $topSize",
-                subtitle = stringResource(R.string.all_time),
-                iconRes = R.drawable.trending_up,
-                accent = MaterialTheme.colorScheme.tertiary,
-                onClick = onOpenTop,
-                modifier = Modifier.weight(1f),
+                onClick = onOpenDownloaded,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         }
     }

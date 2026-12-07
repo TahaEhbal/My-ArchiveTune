@@ -381,7 +381,7 @@ private fun HomeContent(
                         }
                     }
 
-                    if (remoteQuickPicks?.items?.isNotEmpty() == true) {
+                    if (false && remoteQuickPicks?.items?.isNotEmpty() == true) { // trimmed home
                         item(
                             key = "home_remote_quick_picks_header",
                             contentType = "section_header",
@@ -408,6 +408,7 @@ private fun HomeContent(
                             )
                         }
                     } else if (
+                        false &&
                         uiState.quickPicksMode == QuickPicks.LAST_LISTEN &&
                             uiState.quickPicks.isNotEmpty()
                     ) {
@@ -438,7 +439,7 @@ private fun HomeContent(
                         }
                     }
 
-                    uiState.communitySection?.takeIf { section -> section.featuredCards.isNotEmpty() }?.let { section ->
+                    uiState.communitySection?.takeIf { section -> false && section.featuredCards.isNotEmpty() }?.let { section ->
                         sectionSpacer("community")
                         item(
                             key = "home_community_header",
@@ -505,7 +506,7 @@ private fun HomeContent(
                         }
                     }
 
-                    if (uiState.keepListening.isNotEmpty()) {
+                    if (false && uiState.keepListening.isNotEmpty()) { // trimmed home
                         sectionSpacer("keep_listening")
                         item(
                             key = "home_keep_listening_header",
@@ -534,7 +535,7 @@ private fun HomeContent(
                         }
                     }
 
-                    if (uiState.accountPlaylists.isNotEmpty()) {
+                    if (false && uiState.accountPlaylists.isNotEmpty()) { // trimmed home
                         sectionSpacer("account_playlists")
                         item(
                             key = "home_account_playlists",
@@ -571,7 +572,7 @@ private fun HomeContent(
                         }
                     }
 
-                    if (uiState.forgottenFavorites.isNotEmpty()) {
+                    if (false && uiState.forgottenFavorites.isNotEmpty()) { // trimmed home
                         sectionSpacer("forgotten_favorites")
                         item(
                             key = "home_forgotten_favorites_header",
@@ -624,6 +625,7 @@ private fun HomeContent(
                         ?.sections
                         .orEmpty()
                         .filter(HomePage.Section::hasVisibleContent)
+                        .filter { isWantedHomeSection(it.title) }
                         .forEachIndexed { index, section ->
                             val sectionKey = "${section.endpoint?.browseId ?: section.title}_$index"
                             sectionSpacer("remote_$sectionKey")
@@ -694,3 +696,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sectionSpacer(key: St
         Spacer(Modifier.height(HomeSectionSpacing))
     }
 }
+
+/**
+ * Home keeps only the rows Taha likes: genre rows (Hip-Hop, R&B and the like), New releases, your daily
+ * discover and "Similar to" rows. Everything else YouTube puts on Home is dropped.
+ */
+private val WantedHomeSection =
+    Regex(
+        "hip.?hop|r&b|rnb|r ?& ?b|rap|afro|drill|grime|trap|soul|pop|dance|reggae|dancehall|latin|amapiano|" +
+            "new release|release|daily discover|discover|similar to|fans might also like|more like",
+        RegexOption.IGNORE_CASE,
+    )
+
+private fun isWantedHomeSection(title: String?): Boolean = title != null && WantedHomeSection.containsMatchIn(title)

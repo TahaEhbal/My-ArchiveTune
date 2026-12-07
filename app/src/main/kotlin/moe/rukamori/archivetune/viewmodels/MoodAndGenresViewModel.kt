@@ -17,6 +17,7 @@ import moe.rukamori.archivetune.innertube.models.BrowseEndpoint
 import moe.rukamori.archivetune.innertube.pages.MoodAndGenres
 import moe.rukamori.archivetune.repository.MoodAndGenresArtworkRepository
 import moe.rukamori.archivetune.utils.reportException
+import moe.rukamori.archivetune.utils.withoutUnwanted
 import javax.inject.Inject
 
 @HiltViewModel
@@ -34,7 +35,7 @@ class MoodAndGenresViewModel
                 YouTube
                     .explore()
                     .onSuccess {
-                        moodAndGenres.value = it.moodAndGenres
+                        moodAndGenres.value = it.moodAndGenres.withoutUnwanted()
                     }.onFailure {
                         reportException(it)
                     }
