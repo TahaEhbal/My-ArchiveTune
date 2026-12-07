@@ -90,6 +90,12 @@ internal object TokenlessStreamClient {
 
     private val jsonType = "application/json".toMediaType()
 
+    // Which identity last gave a stream for a song, and when. Resolved streams are cached, so the same
+    // song coming back here within a few minutes means that stream was refused: start with the next
+    // identity instead of handing out the same failing one again.
+    private val lastIssued = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Long>>()
+    private const val REISSUE_WINDOW_MS = 5 * 60_000L
+
     suspend fun resolve(
         videoId: String,
         playlistId: String?,
@@ -97,15 +103,25 @@ internal object TokenlessStreamClient {
         authFingerprint: String,
     ): ResolvedAudioStream? =
         withContext(Dispatchers.IO) {
-            for (identity in identities) {
+            val previous = lastIssued[videoId]?.takeIf { System.currentTimeMillis() - it.second < REISSUE_WINDOW_MS }
+            val start = previous?.let { it.first + 1 } ?: 0
+            if (previous != null) {
+                Timber.tag(TAG).w("Tokenless %s stream for %s was refused; trying the next route", identities[previous.first].label, videoId)
+            }
+            for (index in start until identities.size) {
+                val identity = identities[index]
                 try {
-                    resolveWith(identity, videoId, playlistId, visitorData, authFingerprint)?.let { return@withContext it }
+                    resolveWith(identity, videoId, playlistId, visitorData, authFingerprint)?.let {
+                        lastIssued[videoId] = index to System.currentTimeMillis()
+                        return@withContext it
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Timber.tag(TAG).w("Tokenless %s failed for %s: %s", identity.label, videoId, e.toString().take(200))
                 }
             }
+            lastIssued.remove(videoId) // every route failed: start from the best one next time
             null
         }
 

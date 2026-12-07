@@ -3436,6 +3436,15 @@ class MusicService :
         val nextWindowIndex = player.nextMediaItemIndex
 
         if (consecutivePlaybackErr <= MAX_CONSECUTIVE_ERR && nextWindowIndex != C.INDEX_UNSET) {
+            val skippedTitle = player.currentMediaItem?.mediaMetadata?.title?.toString()?.takeIf(String::isNotBlank)
+            runCatching {
+                android.widget.Toast
+                    .makeText(
+                        this,
+                        if (skippedTitle != null) "Couldn't play “$skippedTitle”, skipped it" else "Couldn't play that song, skipped it",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+            }
             player.seekTo(nextWindowIndex, C.TIME_UNSET)
             player.prepare()
             player.play()
@@ -7238,6 +7247,8 @@ class MusicService :
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+        // A song is playing again, so earlier errors no longer count toward the "too many errors" stop.
+        if (isPlaying) consecutivePlaybackErr = 0
         super.onIsPlayingChanged(isPlaying)
         if (isPlaying) {
             scheduleCrossfade()
@@ -7751,7 +7762,8 @@ class MusicService :
 
     private suspend fun finishUnrecoveredPlaybackError(error: PlaybackException) {
         if (restoreOfficialAudioSource()) return
-        if (dataStore.get(AutoSkipNextOnErrorKey, false)) skipOnError() else stopOnError()
+        // On by default: a song that can't be played is skipped instead of stopping the music.
+        if (dataStore.get(AutoSkipNextOnErrorKey, true)) skipOnError() else stopOnError()
         surfaceUnrecoveredPlaybackError(error)
     }
 

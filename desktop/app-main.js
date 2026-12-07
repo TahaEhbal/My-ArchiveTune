@@ -16,6 +16,21 @@ let yt = null; // youtubei.js Innertube instance
 let cookieHeader = '';
 
 const userData = () => app.getPath('userData');
+
+// ---------- safety nets ----------
+// An unexpected error in the background must not pop up Electron's error box or stop the music: write it
+// to errors.log (newest at the bottom, kept small) and carry on.
+function logError(kind, err) {
+  try {
+    const file = path.join(userData(), 'errors.log');
+    const line = `${new Date().toISOString()} ${kind}: ${String(err?.stack || err).slice(0, 2000)}\n`;
+    let old = '';
+    try { old = fs.readFileSync(file, 'utf8'); } catch { /* first one */ }
+    fs.writeFileSync(file, (old + line).slice(-200000));
+  } catch { /* nowhere to write */ }
+}
+process.on('uncaughtException', (e) => logError('uncaughtException', e));
+process.on('unhandledRejection', (e) => logError('unhandledRejection', e));
 const cookieJsonPath = () => path.join(userData(), 'cookies.json');
 const cookieTxtPath = () => path.join(userData(), 'cookies.txt');
 
@@ -906,6 +921,12 @@ function createWindow() {
     cb({ requestHeaders: d.requestHeaders });
   });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // If the window's page crashes or freezes, reload it instead of leaving a blank or dead window.
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    logError('render-process-gone', details?.reason);
+    if (details?.reason !== 'clean-exit') setTimeout(() => { try { mainWindow?.reload(); } catch { /* closed */ } }, 500);
+  });
+  mainWindow.on('unresponsive', () => logError('unresponsive', 'window stopped responding'));
 }
 
 const wrap = (fn) => async (_e, ...a) => {

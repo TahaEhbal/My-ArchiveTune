@@ -103,7 +103,14 @@ class SwipeViewModel
                             val deck = songs.filter { it.song.id !in done }.map { it.song.toCard(it.map.id) }
                             Triple(playlist?.playlist?.name ?: "playlist", deck, songs.size)
                         } else {
-                            recommended.refreshIfStale()
+                            // A failed refresh (offline, YouTube hiccup) still leaves the last saved list to swipe.
+                            try {
+                                recommended.refreshIfStale()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Timber.w(e, "Recommended refresh failed; using the saved list")
+                            }
                             val songs = database.playlistSongs(RecommendedPlaylistRepository.PLAYLIST_ID).first()
                             val seen = readSet(seenKey)
                             val deck = songs.map { it.song }.filter { !it.song.liked && it.id !in seen }.shuffled().map { it.toCard(null) }

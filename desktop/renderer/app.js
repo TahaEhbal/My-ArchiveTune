@@ -197,7 +197,13 @@ async function openPage(desc, push = true) {
   try { page = await desc.load(); } catch (e) { page = { error: String(e.message || e) }; }
   if (nav.current !== desc) return; // user went somewhere else meanwhile
   setStatus('');
-  if (page.error) return showMessage(desc.title, page.error);
+  if (page.error) {
+    desc.failed = true;
+    showMessage(desc.title, page.error);
+    $('list').insertAdjacentHTML('beforeend', `<div class="actions"><button class="pill" data-retry="1">Try again</button>${navigator.onLine ? '' : '<span class="hint">You’re offline. This page loads again by itself when you’re back online.</span>'}</div>`);
+    return;
+  }
+  desc.failed = false;
   renderPage(page.title || desc.title, page);
   if (desc.after) {
     // Slow extras (like Recommended) load after the page is already visible, then slot in at the top.
@@ -339,6 +345,7 @@ $('list').addEventListener('click', async (e) => {
   const goView = e.target.closest('[data-goview]');
   if (goView) return show(goView.dataset.goview);
   if (e.target.closest('[data-refresh]')) { nav.current.force = true; return openPage(nav.current, false); }
+  if (e.target.closest('[data-retry]')) return openPage(nav.current, false);
   if (e.target.closest('[data-cleanup]') || e.target.closest('[data-split]')) {
     const songs = state.sections.flatMap((s) => s.items).filter((x) => x.kind === 'song').map(metaOf);
     const pid = nav.current.playlistId, name = nav.current.title;
@@ -703,7 +710,11 @@ async function playCurrent() {
     }
     preloadAhead();
   } catch (e) {
+    // The user may have picked another song while this one was loading: its failure is old news.
+    if (state.queue[state.index]?.id !== song.id || String(e.message) === 'cancelled') return;
     state.failed.add(song.id);
+    // Backup: the same song is often on YouTube more than once (official audio, video, lyric video…).
+    if (await playAnotherVersion(song)) return;
     failStreak++;
     const why = String(e.message || e).slice(0, 400);
     if (pickedByUser) {
@@ -718,6 +729,25 @@ async function playCurrent() {
     setStatus(`Skipped "${song.title}": ${why.slice(0, 120)}`);
     next(true);
   }
+}
+// Find another upload of the same song and play it in this song's place.
+async function playAnotherVersion(song) {
+  if (!navigator.onLine || song.altTried || !song.title) return false;
+  song.altTried = true;
+  const norm = (t) => String(t || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  const want = norm(song.title);
+  if (!want) return false;
+  try {
+    const r = await window.api.search(`${song.artist || ''} ${song.title}`.trim());
+    if (!r.ok || state.queue[state.index]?.id !== song.id) return false;
+    const alt = (r.data || []).find((x) => x?.id && x.id !== song.id && !state.failed.has(x.id) &&
+      (norm(x.title) === want || norm(x.title).includes(want) || want.includes(norm(x.title))));
+    if (!alt) return false;
+    state.queue[state.index] = { ...metaOf(alt), altTried: true, thumbnail: alt.thumbnail || song.thumbnail };
+    toast(`Couldn't play "${song.title}", so playing another version of it`);
+    await playCurrent();
+    return true;
+  } catch { return false; }
 }
 function showError(text) {
   failStreak = 0;
@@ -753,6 +783,13 @@ function next(auto) {
   state.index++;
   if (state.queue.length === 0) return;
   while (state.failed.has(state.queue[state.index]?.id) && state.index < state.queue.length - 1) state.index++;
+  // Offline: jump to the next song that's saved on this PC instead of failing through the queue.
+  if (!navigator.onLine && savedIds.size) {
+    let i = state.index;
+    while (i < state.queue.length && !savedIds.has(state.queue[i].id)) i++;
+    if (i >= state.queue.length) { setStatus("You're offline and none of the next songs are saved on this PC"); audio.pause(); return; }
+    state.index = i;
+  }
   playCurrent();
 }
 function prev() {
@@ -793,11 +830,13 @@ audio.addEventListener('ended', () => {
   if (sleepAfterSong) { sleepIdx = 0; sleepAfterSong = false; updateSleepLabel(); setStatus('Sleep timer: stopped after song'); return; }
   next(true);
 });
-audio.addEventListener('error', () => {
+audio.addEventListener('error', async () => {
   if (liveStarting) return;
   const song = state.queue[state.index];
   if (!song || !audio.src) return;
   state.failed.add(song.id);
+  if (await playAnotherVersion(song)) return;
+  if (state.queue[state.index]?.id !== song.id) return;
   failStreak++;
   if (pickedByUser) {
     pickedByUser = false;
@@ -1319,11 +1358,28 @@ window.api.onMedia((action) => {
 });
 
 // ---------- offline ----------
+let savedIds = new Set(); // songs saved on this PC (downloads + recently played cache)
+async function refreshSavedIds() {
+  try {
+    const r = await window.api.dlList();
+    if (r.ok) savedIds = new Set([...r.data.downloaded, ...r.data.cached].map((x) => x.id));
+  } catch { /* keep the old list */ }
+}
 function showOffline() {
   setStatus(navigator.onLine ? '' : 'Offline – downloaded and recently played songs still work');
 }
-window.addEventListener('offline', () => { showOffline(); toast("You're offline – opening Downloads"); show('downloads'); });
-window.addEventListener('online', showOffline);
+window.addEventListener('offline', () => { refreshSavedIds(); showOffline(); toast("You're offline – opening Downloads"); show('downloads'); });
+window.addEventListener('online', () => {
+  // Songs that failed while the connection was down deserve another go.
+  state.failed.clear();
+  failStreak = 0;
+  showOffline();
+  toast('Back online');
+  if (nav.current?.failed) openPage(nav.current, false); // the page that couldn't load gets another go
+});
+// A song that failed once (a blip, a busy server) gets another chance later in the session.
+setInterval(() => state.failed.clear(), 30 * 60e3);
+refreshSavedIds();
 
 window.api.onUpdate((m) => {
   state.update = m;
@@ -1802,3 +1858,22 @@ async function runSplit(playlistId, title, songs, desc) {
 }
 
 try { restoreSession(); } catch (e) { console.warn('restore failed', e); }
+
+// ---------- safety nets ----------
+// An unexpected error shouldn't leave the app stuck: note it, tell the user briefly, keep going.
+window.addEventListener('error', (e) => { console.error('Unhandled error', e.error || e.message); });
+window.addEventListener('unhandledrejection', (e) => { console.error('Unhandled promise rejection', e.reason); });
+// If the player sits "loading" for a long time with no progress, move on rather than hang forever.
+let stallTimer = null;
+audio.addEventListener('waiting', () => {
+  clearTimeout(stallTimer);
+  const id = state.queue[state.index]?.id;
+  stallTimer = setTimeout(() => {
+    if (!audio.paused && audio.readyState < 3 && state.queue[state.index]?.id === id && navigator.onLine) {
+      setStatus('That song got stuck loading, skipping it');
+      next(true);
+    }
+  }, 90000); // generous, so a slow connection isn't mistaken for a stuck song
+});
+audio.addEventListener('playing', () => clearTimeout(stallTimer));
+audio.addEventListener('pause', () => clearTimeout(stallTimer));

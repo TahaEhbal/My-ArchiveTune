@@ -193,7 +193,8 @@ object PlaylistGenres {
                             .map { GenreShare(it.key, it.value / total.toFloat()) },
                     matched = total,
                 )
-            summaries[key] = summary
+            // Only remember a real result: if every lookup failed (offline), try again next time.
+            if (summary.matched > 0) summaries[key] = summary
             summary
         }
 

@@ -377,6 +377,7 @@ fun PlayerMenu(
                     MenuAction(
                         label = stringResource(R.string.refetch_canvas),
                         icon = R.drawable.sync,
+                        hidden = true, // niche: canvas refreshes by itself
                         busy = isCanvasArtworkRefetching,
                         enabled = !isCanvasArtworkRefetching,
                         onClick = {
