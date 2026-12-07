@@ -114,14 +114,14 @@ function renderPage(title, page, keepScroll) {
   $('hero').style.setProperty('--hero', heroColor(page.header?.title || title));
   const cur = state.queue[state.index]?.id;
   let html = '';
-  if (page.html) { $('list').innerHTML = page.html; if (!keepScroll) $('scroll').scrollTop = 0; return; }
+  if (page.html) { $('list').innerHTML = page.html; if (!keepScroll) $('scroll').scrollTop = 0; page.mount?.(); return; }
   const allSongs = state.sections.flatMap((s) => s.items).filter((x) => (x.kind || 'song') === 'song');
   if (page.header?.title) {
     if (!page.header.thumbnail) page.header.thumbnail = big(allSongs.find((s) => s.thumbnail)?.thumbnail || '');
     html += `<div class="phead">${page.header.thumbnail ? `<img src="${esc(page.header.thumbnail)}" alt="" />` : ''}<div><div class="pk">${esc(page.kindLabel || '')}</div><div class="pt">${esc(page.header.title)}</div><div class="a">${esc(page.header.subtitle || '')}</div>${page.kindLabel === 'Playlist' && allSongs.length >= 3 ? genreHtml(page.genreInfo) : ''}</div></div>`;
   }
   if (allSongs.length && (page.header?.title || state.sections.length === 1)) {
-    html += `<div class="actions"><button class="bigplay" data-playall="1" title="Shuffle play">${ic('play')}</button><button class="pill" data-dlall="1" title="Save these songs for offline">${ic('download')} Download</button>${page.syncable ? `<button class="pill" data-refresh="1" title="Build a fresh list">${ic('repeat')} Refresh</button><button class="pill" data-sync="1" title="Create or update this playlist on your YouTube account">${ic('sync')} Sync to my account</button>` : ''}<span class="hint">${allSongs.length} songs</span></div>`;
+    html += `<div class="actions"><button class="bigplay" data-playall="1" title="Shuffle play">${ic('play')}</button><button class="pill" data-dlall="1" title="Save these songs for offline">${ic('download')} Download</button>${nav.current?.playlistId ? `<button class="pill" data-cleanup="1" title="Swipe through this playlist: keep or remove each song">${ic('cards')} Clean up</button><button class="pill" data-split="1" title="Make smaller playlists from this one, one per genre">${ic('split')} Split by genre</button>` : ''}${page.syncable ? `<button class="pill" data-refresh="1" title="Build a fresh list">${ic('repeat')} Refresh</button><button class="pill" data-sync="1" title="Create or update this playlist on your YouTube account">${ic('sync')} Sync to my account</button>` : ''}<span class="hint">${allSongs.length} songs</span></div>`;
   }
   state.sections.forEach((sec, si) => {
     const items = sec.items.map((it) => ({ ...it, kind: it.kind || 'song' }));
@@ -314,6 +314,7 @@ const VIEWS = {
       return { sections: [{ title: 'Playlists', items: lists.map((p) => ({ kind: 'playlist', id: p.id, title: p.title, artist: p.count, thumbnail: p.thumbnail || '' })) }] };
     },
   }),
+  swipe: () => swipeDesc({ mode: 'discover' }),
   recommended: () => ({
     title: 'Recommended for you',
     loading: 'Building your list from "the main playlist"…',
@@ -338,6 +339,11 @@ $('list').addEventListener('click', async (e) => {
   const goView = e.target.closest('[data-goview]');
   if (goView) return show(goView.dataset.goview);
   if (e.target.closest('[data-refresh]')) { nav.current.force = true; return openPage(nav.current, false); }
+  if (e.target.closest('[data-cleanup]') || e.target.closest('[data-split]')) {
+    const songs = state.sections.flatMap((s) => s.items).filter((x) => x.kind === 'song').map(metaOf);
+    const pid = nav.current.playlistId, name = nav.current.title;
+    return openPage(e.target.closest('[data-cleanup]') ? swipeDesc({ mode: 'cleanup', playlistId: pid, title: name, songs }) : splitDesc(pid, name, songs));
+  }
   if (e.target.closest('[data-dlall]')) {
     const songs = state.sections.flatMap((s) => s.items).filter((x) => x.kind === 'song');
     return downloadMany(songs);
@@ -1247,8 +1253,6 @@ function songMenu(song) {
   const plId = nav.current?.playlistId;
   const items = [
     { label: 'Play now', icon: 'play', action: () => playNow(song) },
-    { label: 'Play next', icon: 'next-up', action: () => queueSong(song, true) },
-    { label: 'Add to queue', icon: 'queue', action: () => queueSong(song, false) },
     { sep: true },
     { label: isLiked ? 'Remove from liked songs' : 'Like', icon: 'heart', on: isLiked, action: () => toggleLike(song) },
     { label: 'Add to playlist', icon: 'plus', sub: () => playlistSubmenu(song) },
@@ -1278,10 +1282,6 @@ function collectionMenu(item) {
       setStatus(`Loading ${item.title}…`);
       try { const s = await songsOf(item); setStatus(''); s.length ? playFromList(s, s[Math.floor(Math.random() * s.length)].id) : toast('Nothing playable there'); }
       catch (e) { setStatus(''); toast(String(e.message || e).slice(0, 90)); }
-    } });
-    items.splice(2, 0, { label: 'Add to queue', icon: 'queue', action: async () => {
-      try { const s = await songsOf(item); s.forEach((x) => (state.index < 0 ? state.queue.push(x) : state.queue.push(x))); toast(`Added ${s.length} songs to the queue`); if (state.index < 0 && s.length) { state.index = 0; playCurrent(); } }
-      catch (e) { toast(String(e.message || e).slice(0, 90)); }
     } });
   }
   items.push({ sep: true }, { label: 'Copy link', icon: 'link', action: () => copyText(linkOf(item)) });
@@ -1458,7 +1458,7 @@ function updateSelBar() {
   if (!sel.size) { bar?.remove(); return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'selbar'; document.body.appendChild(bar); }
   const plId = nav.current?.playlistId;
-  bar.innerHTML = `<b>${sel.size} selected</b><button data-sel="play">Play</button><button data-sel="queue">Add to queue</button><button data-sel="dl">Download</button>${plId && plId !== 'LM' ? '<button data-sel="rm" class="danger">Remove from playlist</button>' : ''}<button data-sel="clear" class="ghost">Clear</button>`;
+  bar.innerHTML = `<b>${sel.size} selected</b><button data-sel="play">Play</button><button data-sel="dl">Download</button>${plId && plId !== 'LM' ? '<button data-sel="rm" class="danger">Remove from playlist</button>' : ''}<button data-sel="clear" class="ghost">Clear</button>`;
 }
 $('list').addEventListener('click', (e) => {
   if (!(e.ctrlKey || e.metaKey || e.shiftKey)) return;
@@ -1529,5 +1529,276 @@ $('list').addEventListener('click', (e) => {
   if (e.target.closest('[data-play]')) return playFromList(songs, songs[Math.floor(Math.random() * songs.length)].id);
   openPage({ title: it.title, load: async () => ({ header: { title: it.title, subtitle: it.artist, thumbnail: it.thumbnail }, kindLabel: 'Made for you', sections: [{ title: '', items: songs }] }) });
 }, true);
+
+// ---------- swipe: discover new songs, or clean up a playlist ----------
+// Discover: cards come from your recommendations; right = add to Liked songs, left = not for me
+// (never suggested here again). Clean up: cards are a playlist's songs; right = keep, left = remove.
+function lsGet(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
+function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or blocked */ } }
+function swipeDesc(opts) {
+  const cleanup = opts.mode === 'cleanup';
+  return {
+    id: 'swipe',
+    title: cleanup ? `Clean up “${opts.title}”` : 'Swipe',
+    loading: cleanup ? 'Getting the playlist ready…' : 'Finding songs you might like…',
+    load: async () => {
+      let deck;
+      if (cleanup) {
+        const done = new Set(lsGet(`swipe:clean:${opts.playlistId}`, []));
+        deck = opts.songs.filter((x) => !done.has(x.id));
+        if (!deck.length) {
+          lsSet(`swipe:clean:${opts.playlistId}`, []);
+          deck = opts.songs.slice();
+        }
+      } else {
+        const r = await unwrap(window.api.recommended());
+        if (r.error) return { error: r.error };
+        const seen = new Set(lsGet('swipe:seen', []));
+        deck = shuffle((r.songs || []).filter((x) => !seen.has(x.id) && !liked.has(x.id))).map(metaOf);
+      }
+      return { html: swipeShell(cleanup, opts), mount: () => startSwipe(opts, deck) };
+    },
+  };
+}
+function swipeShell(cleanup, opts) {
+  const no = cleanup ? 'Remove' : 'Skip', yes = cleanup ? 'Keep' : 'Like';
+  return `<div class="swipe">
+    <div class="swhead"><span id="swcount"></span><label class="swauto"><input type="checkbox" id="swauto" ${lsGet('swipe:auto', true) ? 'checked' : ''}/> Play each song</label></div>
+    ${cleanup ? `<p class="swsub">Swipe right to keep a song in “${esc(opts.title)}”, left to take it out. Your place is saved.</p>` : '<p class="swsub">Swipe right to add a song to your Liked songs, left to skip it.</p>'}
+    <div class="swstage" id="swstage"></div>
+    <div class="swbtns">
+      <button class="swbtn no" id="swno" title="${no} (← key)">${ic(cleanup ? 'trash' : 'close')}<span>${no}</span></button>
+      <button class="swbtn undo" id="swundo" title="Undo (Backspace)" disabled>${ic('undo')}</button>
+      <button class="swbtn yes" id="swyes" title="${yes} (→ key)">${ic(cleanup ? 'check' : 'heart')}<span>${yes}</span></button>
+    </div>
+    <div class="hint swhint">Drag the card, or use the ← and → keys</div>
+  </div>`;
+}
+let swipeState = null;
+function startSwipe(opts, deck) {
+  const cleanup = opts.mode === 'cleanup';
+  const st = { opts, cleanup, deck, undo: [], kept: 0, removed: 0, liked: 0, total: deck.length, busy: false, refilling: false, desc: nav.current };
+  swipeState = st;
+  $('swauto').onchange = () => { lsSet('swipe:auto', $('swauto').checked); if ($('swauto').checked) swipePlayTop(st); };
+  $('swno').onclick = () => swipeDecide(st, -1);
+  $('swyes').onclick = () => swipeDecide(st, 1);
+  $('swundo').onclick = () => swipeUndo(st);
+  swipeRender(st);
+}
+function swipeCardHtml(song, top) {
+  const no = swipeState?.cleanup ? 'REMOVE' : 'SKIP', yes = swipeState?.cleanup ? 'KEEP' : 'LIKE';
+  return `<div class="swcard${top ? ' top' : ' under'}" data-id="${esc(song.id)}">
+    <div class="swart">${song.thumbnail ? `<img src="${esc(big(song.thumbnail))}" alt="" draggable="false" />` : ic('note')}</div>
+    <div class="swinfo"><div class="t">${esc(song.title || '')}</div><div class="a">${esc(song.artist || '')}</div></div>
+    ${top ? `<div class="swtag yes">${yes}</div><div class="swtag no">${no}</div>` : ''}
+  </div>`;
+}
+function swipeRender(st) {
+  if (swipeState !== st || !$('swstage')) return;
+  const [a, b] = st.deck;
+  $('swundo').disabled = !st.undo.length;
+  if (!a) {
+    if (!st.cleanup && !st.refilling) return swipeRefill(st);
+    $('swstage').innerHTML = `<div class="swdone">${ic(st.cleanup ? 'check' : 'heart')}<h3>${st.cleanup ? 'All done' : 'That’s everything for now'}</h3><p>${st.cleanup
+      ? `You went through the whole playlist: kept ${st.kept}, removed ${st.removed}.`
+      : `You liked ${st.liked} song${st.liked === 1 ? '' : 's'}. Come back later for more.`}</p></div>`;
+    $('swcount').textContent = '';
+    $('swno').disabled = $('swyes').disabled = true;
+    return;
+  }
+  $('swno').disabled = $('swyes').disabled = false;
+  $('swstage').innerHTML = (b ? swipeCardHtml(b, false) : '') + swipeCardHtml(a, true);
+  $('swcount').textContent = st.cleanup
+    ? `${st.total - st.deck.length + 1} of ${st.total} · kept ${st.kept} · removed ${st.removed}`
+    : `${st.liked} liked so far`;
+  swipeDrag(st, document.querySelector('.swcard.top'));
+  swipePlayTop(st);
+  if (!st.cleanup && st.deck.length < 6) swipeRefill(st);
+}
+function swipePlayTop(st) {
+  const song = st.deck[0];
+  if (!song || !$('swauto')?.checked) return;
+  clearTimeout(swipePlayTop.t);
+  swipePlayTop.t = setTimeout(() => {
+    if (swipeState === st && st.deck[0]?.id === song.id && state.queue[state.index]?.id !== song.id) playFromList([song], song.id);
+  }, 350);
+}
+// More cards: songs related to what you just liked (or your recommendations again).
+async function swipeRefill(st) {
+  if (st.refilling) return;
+  st.refilling = true;
+  try {
+    const seen = new Set(lsGet('swipe:seen', []));
+    const have = new Set(st.deck.map((x) => x.id));
+    const seed = st.undo.filter((u) => u.dir > 0).map((u) => u.song.id).pop() || [...liked][Math.floor(Math.random() * liked.size)];
+    const r = seed ? await window.api.radio(seed) : null;
+    const fresh = (r?.ok ? r.data : []).filter((x) => !seen.has(x.id) && !liked.has(x.id) && !have.has(x.id)).map(metaOf);
+    st.deck.push(...shuffle(fresh).slice(0, 25));
+  } catch { /* nothing more */ }
+  st.refilling = false;
+  if (swipeState === st && !document.querySelector('.swcard.top')) swipeRender(st);
+}
+function swipeDrag(st, card) {
+  if (!card) return;
+  let x0 = 0, y0 = 0, dx = 0, dy = 0, down = false;
+  card.addEventListener('pointerdown', (e) => {
+    down = true; x0 = e.clientX; y0 = e.clientY; dx = dy = 0;
+    card.setPointerCapture(e.pointerId);
+    card.classList.add('dragging');
+  });
+  card.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    dx = e.clientX - x0; dy = e.clientY - y0;
+    card.style.transform = `translate(${dx}px, ${dy * 0.3}px) rotate(${dx / 18}deg)`;
+    card.querySelector('.swtag.yes').style.opacity = Math.max(0, Math.min(1, dx / 110));
+    card.querySelector('.swtag.no').style.opacity = Math.max(0, Math.min(1, -dx / 110));
+  });
+  const up = () => {
+    if (!down) return;
+    down = false;
+    card.classList.remove('dragging');
+    if (Math.abs(dx) > 110) return swipeDecide(st, dx > 0 ? 1 : -1);
+    card.style.transform = '';
+    card.querySelectorAll('.swtag').forEach((t) => (t.style.opacity = 0));
+  };
+  card.addEventListener('pointerup', up);
+  card.addEventListener('pointercancel', up);
+}
+async function swipeDecide(st, dir) {
+  if (st.busy || swipeState !== st) return;
+  const song = st.deck[0];
+  const card = document.querySelector('.swcard.top');
+  if (!song || !card) return;
+  st.busy = true;
+  card.classList.add('gone');
+  card.style.transform = `translate(${dir * 700}px, 40px) rotate(${dir * 30}deg)`;
+  card.querySelector(`.swtag.${dir > 0 ? 'yes' : 'no'}`).style.opacity = 1;
+  st.deck.shift();
+  st.undo.push({ song, dir });
+  if (st.undo.length > 50) st.undo.shift();
+  setTimeout(() => { st.busy = false; swipeRender(st); }, 220);
+  try {
+    if (st.cleanup) {
+      const key = `swipe:clean:${st.opts.playlistId}`;
+      lsSet(key, [...lsGet(key, []), song.id]);
+      if (dir > 0) st.kept++;
+      else {
+        st.removed++;
+        const r = st.opts.playlistId === 'LM' ? await window.api.like(song.id, false) : await window.api.playlistRemove(st.opts.playlistId, song.id);
+        if (!r.ok) throw new Error(r.error);
+        if (st.opts.playlistId === 'LM') liked.delete(song.id);
+      }
+    } else {
+      lsSet('swipe:seen', [...lsGet('swipe:seen', []), song.id].slice(-5000));
+      if (dir > 0) {
+        st.liked++;
+        const r = await window.api.like(song.id, true);
+        if (!r.ok) throw new Error(r.error);
+        liked.add(song.id);
+      }
+    }
+  } catch (e) {
+    toast(`Couldn't save that: ${String(e.message || e).slice(0, 90)}`);
+  }
+}
+async function swipeUndo(st) {
+  const last = st.undo.pop();
+  if (!last || st.busy) return;
+  st.deck.unshift(last.song);
+  try {
+    if (st.cleanup) {
+      const key = `swipe:clean:${st.opts.playlistId}`;
+      lsSet(key, lsGet(key, []).filter((id) => id !== last.song.id));
+      if (last.dir > 0) st.kept--;
+      else {
+        st.removed--;
+        if (st.opts.playlistId === 'LM') { await window.api.like(last.song.id, true); liked.add(last.song.id); }
+        else await window.api.playlistAdd(st.opts.playlistId, last.song.id);
+      }
+    } else {
+      lsSet('swipe:seen', lsGet('swipe:seen', []).filter((id) => id !== last.song.id));
+      if (last.dir > 0) { st.liked--; await window.api.like(last.song.id, false); liked.delete(last.song.id); }
+    }
+  } catch { /* best effort */ }
+  swipeRender(st);
+}
+document.addEventListener('keydown', (e) => {
+  if (!swipeState || !$('swstage') || e.target.tagName === 'INPUT' || !$('ctx').hidden) return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); swipeDecide(swipeState, 1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); swipeDecide(swipeState, -1); }
+  else if (e.key === 'Backspace') { e.preventDefault(); swipeUndo(swipeState); }
+});
+
+// ---------- split a playlist by genre ----------
+function splitDesc(playlistId, title, songs) {
+  return {
+    title: `Split “${title}” by genre`,
+    load: async () => ({
+      html: `<div class="split"><p class="swsub">Every song gets a genre (looked up on Deezer, then remembered), and you choose which genres become their own playlist. “${esc(title)}” itself isn’t changed.</p><div id="splitbody"><div class="splitprog"><div class="gbar"><i id="splitbar" style="width:0%;background:var(--accent)"></i></div><span id="splitmsg">Finding genres… 0 of ${songs.length}</span></div></div></div>`,
+      mount: () => runSplit(playlistId, title, songs, nav.current),
+    }),
+  };
+}
+let splitProgress = null;
+window.api.onGenreProgress?.((done, total) => splitProgress?.(done, total));
+async function runSplit(playlistId, title, songs, desc) {
+  splitProgress = (done, total) => {
+    if (!$('splitbar')) return;
+    $('splitbar').style.width = `${(done / total) * 100}%`;
+    $('splitmsg').textContent = `Finding genres… ${done} of ${total}`;
+  };
+  const r = await window.api.genresAll(songs.map(({ id, title: t, artist }) => ({ id, title: t, artist })));
+  splitProgress = null;
+  if (nav.current !== desc || !$('splitbody')) return;
+  if (!r.ok) { $('splitbody').innerHTML = `<div class="msg">Couldn't sort the songs: ${esc(r.error)}</div>`; return; }
+  const groups = new Map();
+  for (const song of songs) {
+    const g = r.data[song.id] || 'Other';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(song);
+  }
+  // Tiny genres go into "Other" so you don't get a pile of 2-song playlists.
+  const min = Math.max(4, Math.round(songs.length * 0.02));
+  for (const [g, list] of [...groups]) {
+    if (g !== 'Other' && list.length < min) {
+      if (!groups.has('Other')) groups.set('Other', []);
+      groups.get('Other').push(...list);
+      groups.delete(g);
+    }
+  }
+  const sorted = [...groups].sort((a, b) => (a[0] === 'Other') - (b[0] === 'Other') || b[1].length - a[1].length);
+  const artistsOf = (list) => {
+    const c = {};
+    list.forEach((x) => String(x.artist || '').split(', ').forEach((a) => a && (c[a] = (c[a] || 0) + 1)));
+    return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 3).map((e) => e[0]).join(', ');
+  };
+  $('splitbody').innerHTML = `
+    <label class="splitname">Name each playlist <input id="splitprefix" value="${esc(title)} · " /><em>+ genre</em></label>
+    <div class="splitlist">${sorted.map(([g, list], i) => `<label class="splitrow"><input type="checkbox" data-gi="${i}" ${g !== 'Other' ? 'checked' : ''}/><span class="gdot" style="background:${GENRE_COLORS[i % GENRE_COLORS.length]}"></span><span class="sg">${esc(g)}</span><span class="sc">${list.length} songs</span><span class="sa">${esc(artistsOf(list))}</span></label>`).join('')}</div>
+    <div class="actions"><button class="pill primary" id="splitgo">Create playlists</button><span class="hint" id="splitstatus"></span></div>`;
+  const count = () => {
+    const n = document.querySelectorAll('.splitrow input:checked').length;
+    $('splitgo').textContent = n ? `Create ${n} playlist${n === 1 ? '' : 's'}` : 'Pick at least one genre';
+    $('splitgo').disabled = !n;
+  };
+  document.querySelectorAll('.splitrow input').forEach((x) => (x.onchange = count));
+  count();
+  $('splitgo').onclick = async () => {
+    const picked = [...document.querySelectorAll('.splitrow input:checked')].map((x) => sorted[Number(x.dataset.gi)]);
+    const prefix = $('splitprefix').value;
+    $('splitgo').disabled = true;
+    let made = 0;
+    for (const [g, list] of picked) {
+      if (nav.current !== desc) return;
+      $('splitstatus').textContent = `Creating “${prefix}${g}” (${made + 1} of ${picked.length})…`;
+      const res = await window.api.playlistCreateMany(`${prefix}${g}`, list.map((x) => x.id));
+      if (!res.ok) { $('splitstatus').textContent = `Stopped: ${res.error.slice(0, 100)}`; $('splitgo').disabled = false; return; }
+      made++;
+    }
+    $('splitstatus').textContent = `Done: ${made} new playlist${made === 1 ? '' : 's'} on your account.`;
+    toast(`Created ${made} playlist${made === 1 ? '' : 's'}`);
+    loadSideLibrary?.(true);
+  };
+}
 
 try { restoreSession(); } catch (e) { console.warn('restore failed', e); }

@@ -683,6 +683,17 @@ async function playlistCreate(title, videoId) {
   const r = await y.playlist.create(title, videoId ? [videoId] : []);
   return r?.playlist_id ?? true;
 }
+// A new playlist holding many songs (YouTube takes them in batches).
+async function playlistCreateMany(title, ids) {
+  const y = await needSignIn();
+  const list = [...new Set((Array.isArray(ids) ? ids : []).filter((x) => /^[\w-]{11}$/.test(String(x))))];
+  if (!list.length) throw new Error('No songs to add');
+  const r = await y.playlist.create(String(title).slice(0, 150), list.slice(0, 50));
+  const pid = r?.playlist_id;
+  if (!pid) throw new Error('YouTube did not create the playlist');
+  for (let i = 50; i < list.length; i += 50) await y.playlist.addVideos(pid, list.slice(i, i + 50));
+  return pid;
+}
 async function radio(videoId) {
   const y = await getYt();
   const up = await y.music.getUpNext(videoId);
@@ -991,15 +1002,23 @@ function cleanArtist(artist) {
   return String(artist || '').split(/,|&| x | X |\s+(?:ft\.?|feat\.?|featuring)\s/)[0]
     .replace(/\s*-\s*Topic$/i, '').replace(/VEVO$/i, '').replace(/["“”]/g, '').trim();
 }
+// Deezer allows about 50 requests per 5 seconds: keep to ~8 a second across all lookups.
+let deezerNextSlot = 0;
+async function deezerSlot() {
+  const now = Date.now(), at = Math.max(now, deezerNextSlot);
+  deezerNextSlot = at + 125;
+  if (at > now) await new Promise((r) => setTimeout(r, at - now));
+}
 async function deezer(url) {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await deezerSlot();
     const res = await fetch(url, { headers: { 'User-Agent': 'ArchiveTune-Desktop' } });
     if (!res.ok) throw new Error('Deezer HTTP ' + res.status);
     const data = await res.json();
-    if (data?.error?.code === 4) { await new Promise((r) => setTimeout(r, 1500)); continue; } // rate limit
+    if (data?.error?.code === 4) { await new Promise((r) => setTimeout(r, 2000)); continue; } // rate limit
     return data;
   }
-  return null;
+  throw new Error('Deezer is busy'); // not cached, so the song is tried again next time
 }
 async function genreOfSong(song) {
   const store = genreStore();
@@ -1045,12 +1064,35 @@ async function playlistGenres(songs) {
   return { genres, matched, sampled: sample.length };
 }
 ipcMain.handle('genre:playlist', wrap(playlistGenres));
+// Every song's genre, for splitting a playlist. Progress goes to the window as it works.
+ipcMain.handle('genre:all', async (e, songs) => {
+  try {
+    const list = (Array.isArray(songs) ? songs : []).filter((x) => x && /^[\w-]{11}$/.test(x.id));
+    const out = {};
+    let done = 0, next = 0;
+    const worker = async () => {
+      while (next < list.length) {
+        const song = list[next++];
+        let g = '';
+        try { g = await genreOfSong(song); } catch { /* counted as Other */ }
+        out[song.id] = g || '';
+        done++;
+        if (done % 4 === 0 || done === list.length) { try { e.sender.send('genre:progress', done, list.length); } catch { /* window closed */ } }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    return { ok: true, data: out };
+  } catch (err) {
+    return { ok: false, error: String(err.message || err) };
+  }
+});
 
 ipcMain.handle('stats:get', wrap(async () => statsSummary()));
 ipcMain.handle('yt:like', wrap(setLiked));
 ipcMain.handle('pl:add', wrap(playlistAdd));
 ipcMain.handle('pl:remove', wrap(playlistRemove));
 ipcMain.handle('pl:create', wrap(playlistCreate));
+ipcMain.handle('pl:createMany', wrap(playlistCreateMany));
 ipcMain.handle('yt:radio', wrap(radio));
 ipcMain.handle('dl:add', wrap(downloadSong));
 ipcMain.handle('dl:remove', wrap(removeDownload));
