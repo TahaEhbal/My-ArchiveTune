@@ -367,7 +367,7 @@ private fun HomeContent(
                             .fillMaxWidth()
                             .align(Alignment.TopCenter),
                 ) {
-                    if (false && uiState.showCategoryChips) { // category chips row removed
+                    if (uiState.showCategoryChips && ShowTrimmedSections) { // category chips row removed
                         item(
                             key = "home_category_chips",
                             contentType = "category_chips",
@@ -381,7 +381,7 @@ private fun HomeContent(
                         }
                     }
 
-                    if (false && remoteQuickPicks?.items?.isNotEmpty() == true) { // trimmed home
+                    if (remoteQuickPicks?.items?.isNotEmpty() == true && ShowTrimmedSections) { // trimmed home
                         item(
                             key = "home_remote_quick_picks_header",
                             contentType = "section_header",
@@ -408,9 +408,9 @@ private fun HomeContent(
                             )
                         }
                     } else if (
-                        false &&
                         uiState.quickPicksMode == QuickPicks.LAST_LISTEN &&
-                            uiState.quickPicks.isNotEmpty()
+                            uiState.quickPicks.isNotEmpty() &&
+                            ShowTrimmedSections
                     ) {
                         item(
                             key = "home_quick_picks_header",
@@ -477,7 +477,7 @@ private fun HomeContent(
                         }
                     }
 
-                    if (false && uiState.speedDialItems.isNotEmpty()) { // speed dial removed
+                    if (uiState.speedDialItems.isNotEmpty() && ShowTrimmedSections) { // speed dial removed
                         sectionSpacer("speed_dial")
                         item(
                             key = "home_speed_dial_header",
@@ -506,7 +506,7 @@ private fun HomeContent(
                         }
                     }
 
-                    if (false && uiState.keepListening.isNotEmpty()) { // trimmed home
+                    if (uiState.keepListening.isNotEmpty() && ShowTrimmedSections) { // trimmed home
                         sectionSpacer("keep_listening")
                         item(
                             key = "home_keep_listening_header",
@@ -535,7 +535,7 @@ private fun HomeContent(
                         }
                     }
 
-                    if (false && uiState.accountPlaylists.isNotEmpty()) { // trimmed home
+                    if (uiState.accountPlaylists.isNotEmpty() && ShowTrimmedSections) { // trimmed home
                         sectionSpacer("account_playlists")
                         item(
                             key = "home_account_playlists",
@@ -572,7 +572,7 @@ private fun HomeContent(
                         }
                     }
 
-                    if (false && uiState.forgottenFavorites.isNotEmpty()) { // trimmed home
+                    if (uiState.forgottenFavorites.isNotEmpty() && ShowTrimmedSections) { // trimmed home
                         sectionSpacer("forgotten_favorites")
                         item(
                             key = "home_forgotten_favorites_header",
@@ -709,3 +709,6 @@ private val WantedHomeSection =
     )
 
 private fun isWantedHomeSection(title: String?): Boolean = title != null && WantedHomeSection.containsMatchIn(title)
+
+// Sections removed from this build; a non-constant flag keeps smart casts working.
+private val ShowTrimmedSections: Boolean = System.getProperty("archivetune.showTrimmed") == "1"

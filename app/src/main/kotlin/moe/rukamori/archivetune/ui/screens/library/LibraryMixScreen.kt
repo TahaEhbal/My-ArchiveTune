@@ -244,7 +244,7 @@ fun LibraryMixScreen(
                 }
 
                 val mostPlayedState = mostPlayedAlbumUiState
-                if (false && mostPlayedState is MostPlayedAlbumUiState.Success) { // simpler library
+                if (mostPlayedState is MostPlayedAlbumUiState.Success && ShowTrimmedSections) { // simpler library
                     item(key = "most_played_album", contentType = "spotlight") {
                         val album = mostPlayedState.album
                         MostPlayedAlbumSpotlight(
@@ -355,7 +355,7 @@ fun LibraryMixScreen(
                     }
                 }
 
-                if (false && albums.isNotEmpty()) { // simpler library
+                if (albums.isNotEmpty() && ShowTrimmedSections) { // simpler library
                     item(key = "your_albums", contentType = "media_row") {
                         LibraryMixSection(
                             title = stringResource(R.string.library_your_albums),
@@ -385,7 +385,7 @@ fun LibraryMixScreen(
                     }
                 }
 
-                if (false && artists.isNotEmpty()) { // simpler library
+                if (artists.isNotEmpty() && ShowTrimmedSections) { // simpler library
                     item(key = "your_artists", contentType = "artist_row") {
                         LibraryMixSection(
                             title = stringResource(R.string.your_artists),
@@ -1177,3 +1177,6 @@ private fun TopMixCard(
         }
     }
 }
+
+// Sections removed from this build; a non-constant flag keeps smart casts working.
+private val ShowTrimmedSections: Boolean = System.getProperty("archivetune.showTrimmed") == "1"
