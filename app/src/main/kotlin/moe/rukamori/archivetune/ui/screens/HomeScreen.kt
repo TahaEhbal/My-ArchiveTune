@@ -94,8 +94,6 @@ fun HomeScreen(
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val menuState = LocalMenuState.current
-    val tasteRowsViewModel: TasteRowsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
-    val tasteRows by tasteRowsViewModel.rows.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
 
     val screenState by viewModel.screenState.collectAsStateWithLifecycle()
@@ -317,6 +315,8 @@ private fun HomeContent(
     onAction: (HomeAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tasteRowsViewModel: TasteRowsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    val tasteRows by tasteRowsViewModel.rows.collectAsStateWithLifecycle()
     val remoteQuickPicks =
         uiState
             .takeIf { it.quickPicksMode == QuickPicks.QUICK_PICKS }
@@ -717,7 +717,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sectionSpacer(key: St
 private val WantedHomeSection =
     Regex(
         "hip.?hop|r&b|rnb|r ?& ?b|rap|afro|drill|grime|trap|soul|pop|dance|reggae|dancehall|latin|amapiano|" +
-            "new release|release|daily discover|discover|similar to|fans might also like|more like",
+            "new release|release|daily discover|discover|similar to|fans might also like|more like|" +
+            "quick picks|mixed for you|made for you|for you",
         RegexOption.IGNORE_CASE,
     )
 

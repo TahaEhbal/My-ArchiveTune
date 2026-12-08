@@ -45,6 +45,7 @@ import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.innertube.models.SongItem
 import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.repository.RecommendedPlaylistRepository
+import moe.rukamori.archivetune.ui.screens.swipe.Discovery
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -105,7 +106,9 @@ class TasteRowsViewModel
                     .first()
                     .map { it.song }
                     .distinctBy { it.id }
+                    .filterNot { Discovery.isKnown(database, it.id) } // suggestions are songs you don't know yet
                     .shuffled()
+                    .let { varied(it) { s -> s.artists.firstOrNull()?.name.orEmpty() } }
                     .take(20)
             if (recommended.size >= 4) rows += TasteRow("taste_recommended", "Recommended for you", recommended.map { it.toTaste() })
             // Show local rows straight away; the online ones follow.
@@ -138,6 +141,8 @@ class TasteRowsViewModel
                                         .orEmpty()
                                         .filter { it.id != seed && (it.duration ?: 0) <= 10 * 60 }
                                         .distinctBy { it.id }
+                                        .filterNot { Discovery.isKnown(database, it.id) }
+                                        .let { list -> varied(list) { s -> s.artists.firstOrNull()?.name.orEmpty() } }
                                         .take(20)
                                 if (items.size >= 4) {
                                     TasteRow("taste_like_${artist.lowercase()}", "Because you like $artist", items.map { it.toTaste() })
@@ -148,8 +153,27 @@ class TasteRowsViewModel
                         }.awaitAll()
                         .filterNotNull()
                 }
-            rows += similar
+            // The same song shouldn't show up in two rows.
+            val shown = rows.flatMapTo(HashSet()) { row -> row.songs.map { it.id } }
+            similar.forEach { row ->
+                val songs = row.songs.filter { shown.add(it.id) }
+                if (songs.size >= 4) rows += row.copy(songs = songs)
+            }
             return rows
+        }
+
+        /** At most two songs per artist, so a row isn't one artist over and over. */
+        private fun <T> varied(
+            list: List<T>,
+            artistOf: (T) -> String,
+        ): List<T> {
+            val count = HashMap<String, Int>()
+            return list.filter { item ->
+                val key = Discovery.artistKey(artistOf(item))
+                val n = count.getOrDefault(key, 0)
+                count[key] = n + 1
+                n < 2
+            }
         }
 
         private fun Song.toTaste() =

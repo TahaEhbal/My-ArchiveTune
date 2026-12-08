@@ -74,7 +74,7 @@ class SwipeViewModel
     ) : ViewModel() {
         private val playlistId: String? = savedStateHandle.get<String>("playlistId")?.takeIf { it.isNotBlank() }
         private val prefs = context.getSharedPreferences("swipe", Context.MODE_PRIVATE)
-        private val _state = MutableStateFlow(SwipeUiState(cleanup = playlistId != null))
+        private val _state = MutableStateFlow(SwipeUiState(cleanup = playlistId != null, refilling = playlistId == null))
         val state: StateFlow<SwipeUiState> = _state.asStateFlow()
         private val undo = ArrayDeque<Pair<SwipeCard, Boolean>>()
 
@@ -109,34 +109,75 @@ class SwipeViewModel
                 }
         }
 
+        private var youTubePicksUsed = false
+        private var recommendedUsed = false
+
         private suspend fun refill() {
             val seen = readSet(seenKey)
             val fresh = LinkedHashMap<String, SwipeCard>()
+            val perArtist = HashMap<String, Int>()
+            _state.value.deck.forEach { perArtist.merge(Discovery.artistKey(it.artist), 1, Int::plus) }
+
+            suspend fun offer(card: SwipeCard): Boolean {
+                if (card.id in seen || card.id in fresh || _state.value.deck.any { it.id == card.id }) return false
+                if (Discovery.isKnown(database, card.id)) return false // already yours: not a discovery
+                val artist = Discovery.artistKey(card.artist)
+                if ((perArtist[artist] ?: 0) >= MAX_PER_ARTIST) return false // keep it varied
+                perArtist.merge(artist, 1, Int::plus)
+                fresh[card.id] = card
+                return true
+            }
+
+            // 1. YouTube Music's own recommendations for your account (daily discover, mixes, quick picks).
+            if (!youTubePicksUsed) {
+                youTubePicksUsed = true
+                Discovery.youTubePicks().filter { (it.duration ?: 0) <= 10 * 60 }.forEach { offer(it.toCard()) }
+            }
+            // 2. Your Recommended for you list (built from "the main playlist").
+            if (fresh.size < BATCH && !recommendedUsed) {
+                recommendedUsed = true
+                try {
+                    recommended.refreshIfStale()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "Recommended refresh failed; using the saved list")
+                }
+                database
+                    .playlistSongs(RecommendedPlaylistRepository.PLAYLIST_ID)
+                    .first()
+                    .shuffled()
+                    .forEach { offer(it.song.toCard(null)) }
+            }
+            // 3. Songs like the ones you swipe right on / like / play most (never the same seed twice).
             var attempts = 0
-            while (fresh.size < 15 && attempts < 5) {
+            while (fresh.size < BATCH && attempts < 6) {
                 attempts++
                 val seed = nextSeed() ?: break
-                val items =
-                    YouTube
-                        .next(WatchEndpoint(videoId = seed, playlistId = "RDAMVM$seed"))
-                        .getOrNull()
-                        ?.items
-                        .orEmpty()
-                val inDeck = _state.value.deck.mapTo(HashSet()) { it.id }
-                for (item in items) {
-                    if (item.id == seed || item.id in seen || item.id in inDeck || item.id in fresh) continue
-                    if ((item.duration ?: 0) > 10 * 60) continue // mixes and long videos aren't songs to swipe
-                    if (database.getSongById(item.id)?.song?.liked == true) continue
-                    fresh[item.id] = item.toCard()
-                }
+                Discovery.similarTo(seed).filter { (it.duration ?: 0) <= 10 * 60 }.forEach { offer(it.toCard()) }
             }
             if (fresh.isNotEmpty()) {
-                _state.update { s -> s.copy(deck = s.deck + fresh.values.shuffled(), message = null) }
+                // Mix artists so the same one doesn't come up twice in a row.
+                _state.update { s -> s.copy(deck = s.deck + interleave(fresh.values.shuffled()), message = null) }
             } else if (_state.value.deck.isEmpty()) {
                 _state.update {
-                    it.copy(message = "Couldn't find more songs right now. Check your connection, or like a few songs and come back.")
+                    it.copy(message = "Couldn't find new songs right now. Check your connection, or like a few songs and come back.")
                 }
             }
+        }
+
+        /** Orders cards so the same artist never appears twice in a row when it can be avoided. */
+        private fun interleave(cards: List<SwipeCard>): List<SwipeCard> {
+            val left = cards.toMutableList()
+            val out = ArrayList<SwipeCard>(cards.size)
+            var lastArtist = _state.value.deck.lastOrNull()?.let { Discovery.artistKey(it.artist) }
+            while (left.isNotEmpty()) {
+                val i = left.indexOfFirst { Discovery.artistKey(it.artist) != lastArtist }.takeIf { it >= 0 } ?: 0
+                val card = left.removeAt(i)
+                lastArtist = Discovery.artistKey(card.artist)
+                out += card
+            }
+            return out
         }
 
         private suspend fun nextSeed(): String? {
@@ -147,9 +188,9 @@ class SwipeViewModel
             }
             if (seedPool.isEmpty()) {
                 val monthAgo = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
-                val liked = database.likedSongsByCreateDateAsc().first().map { it.id }.takeLast(300)
-                val top = database.mostPlayedSongs(fromTimeStamp = monthAgo, limit = 60).first().map { it.id }
-                seedPool.addAll((liked.shuffled().take(80) + top).shuffled().distinct().filter { it !in usedSeeds })
+                val liked = database.likedSongsByCreateDateAsc().first().map { it.id }.takeLast(120)
+                val top = database.mostPlayedSongs(fromTimeStamp = monthAgo, limit = 40).first().map { it.id }
+                seedPool.addAll((liked.shuffled().take(50) + top.shuffled()).distinct().shuffled().filter { it !in usedSeeds })
                 if (seedPool.isEmpty()) usedSeeds.clear() // went through everything: start the rotation again
             }
             return seedPool.removeFirstOrNull()?.also { usedSeeds += it }
@@ -189,18 +230,8 @@ class SwipeViewModel
                             val deck = songs.filter { it.song.id !in done }.map { it.song.toCard(it.map.id) }
                             Triple(playlist?.playlist?.name ?: "playlist", deck, songs.size)
                         } else {
-                            // A failed refresh (offline, YouTube hiccup) still leaves the last saved list to swipe.
-                            try {
-                                recommended.refreshIfStale()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Timber.w(e, "Recommended refresh failed; using the saved list")
-                            }
-                            val songs = database.playlistSongs(RecommendedPlaylistRepository.PLAYLIST_ID).first()
-                            val seen = readSet(seenKey)
-                            val deck = songs.map { it.song }.filter { !it.song.liked && it.id !in seen }.shuffled().map { it.toCard(null) }
-                            Triple("Swipe", deck, deck.size)
+                            // Cards come from the refill sources (YouTube's picks for you first), see refill().
+                            Triple("Swipe", emptyList<SwipeCard>(), 0)
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -307,6 +338,8 @@ class SwipeViewModel
 
         private companion object {
             const val REFILL_AT = 8
+            const val BATCH = 15
+            const val MAX_PER_ARTIST = 2
         }
 
         private suspend fun setLiked(

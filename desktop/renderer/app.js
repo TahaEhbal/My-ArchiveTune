@@ -1607,10 +1607,22 @@ function swipeDesc(opts) {
           deck = opts.songs.slice();
         }
       } else {
-        const r = await unwrap(window.api.recommended());
-        if (r.error) return { error: r.error };
-        const seen = new Set(lsGet('swipe:seen', []));
-        deck = shuffle((r.songs || []).filter((x) => !seen.has(x.id) && !liked.has(x.id))).map(metaOf);
+        // YouTube Music's own picks for your account first (daily discover, Similar to…, Quick picks),
+        // then your Recommended for you list. Songs you already know are left out; artists are mixed.
+        const [homeR, recR] = await Promise.all([
+          window.api.browse('FEmusic_home').catch(() => null),
+          window.api.recommended().catch(() => null),
+        ]);
+        await swipeLoadKnown();
+        const personal = /daily discover|discover|similar to|quick picks|mixed for you|for you|new release|recommended|more like/i;
+        const fromHome = (homeR?.ok ? homeR.data.sections : [])
+          .filter((sec) => personal.test(sec.title || ''))
+          .flatMap((sec) => sec.items || [])
+          .filter((x) => x.kind === 'song');
+        const fromRec = recR?.ok ? recR.data.songs || [] : [];
+        const tmp = { deck: [] };
+        for (const x of [...shuffle(fromHome), ...shuffle(fromRec)]) swipeAccept(tmp, x);
+        deck = swipeInterleave(tmp.deck);
       }
       return { html: swipeShell(cleanup, opts), mount: () => startSwipe(opts, deck) };
     },
@@ -1679,6 +1691,38 @@ function swipePlayTop(st) {
     if (swipeState === st && st.deck[0]?.id === song.id && state.queue[state.index]?.id !== song.id) playFromList([song], song.id);
   }, 350);
 }
+// Songs you already know (liked, most played, saved) aren't discoveries.
+let swipeKnown = new Set();
+async function swipeLoadKnown() {
+  const known = new Set(liked);
+  try { const r = await window.api.stats(); if (r.ok) (r.data.topSongs || []).forEach((x) => known.add(x.id)); } catch { /* none */ }
+  savedIds.forEach((id) => known.add(id));
+  swipeKnown = known;
+}
+// Adds a song to the deck if it's new to you, not seen before and its artist isn't already twice in it.
+function swipeAccept(st, x) {
+  if (!x?.id || (x.duration || 0) > 600) return false;
+  const seen = swipeAccept.seen || (swipeAccept.seen = new Set(lsGet('swipe:seen', [])));
+  if (seen.has(x.id) || swipeKnown.has(x.id) || liked.has(x.id) || st.deck.some((c) => c.id === x.id)) return false;
+  const artist = String(x.artist || '').split(/,|&/)[0].trim().toLowerCase();
+  if (st.deck.filter((c) => String(c.artist || '').split(/,|&/)[0].trim().toLowerCase() === artist).length >= 2) return false;
+  st.deck.push(metaOf(x));
+  return true;
+}
+// Same artist never twice in a row when it can be avoided.
+function swipeInterleave(cards) {
+  const left = cards.slice(), out = [];
+  let last = null;
+  const key = (c) => String(c.artist || '').split(/,|&/)[0].trim().toLowerCase();
+  while (left.length) {
+    let i = left.findIndex((c) => key(c) !== last);
+    if (i < 0) i = 0;
+    const [c] = left.splice(i, 1);
+    last = key(c);
+    out.push(c);
+  }
+  return out;
+}
 // More cards, forever: YouTube's "songs like this" for what you just swiped right on, your liked songs
 // and your most played, so the cards stay close to your taste.
 const swipeUsedSeeds = new Set();
@@ -1701,20 +1745,16 @@ async function swipeRefill(st) {
   st.refilling = true;
   if (!st.deck.length && $('swstage')) $('swstage').innerHTML = '<div class="swdone"><div class="spin"></div><p>Finding more songs like the ones you love…</p></div>';
   try {
-    const seen = new Set(lsGet('swipe:seen', []));
-    const fresh = new Map();
-    for (let tries = 0; tries < 5 && fresh.size < 15; tries++) {
+    swipeAccept.seen = null; // re-read what's been swiped
+    const batch = { deck: st.deck.slice() };
+    const before = batch.deck.length;
+    for (let tries = 0; tries < 6 && batch.deck.length - before < 15; tries++) {
       const seed = await swipeNextSeed(st);
       if (!seed) break;
       const r = await window.api.radio(seed);
-      const have = new Set(st.deck.map((x) => x.id));
-      for (const x of (r?.ok ? r.data : [])) {
-        if (!x?.id || x.id === seed || seen.has(x.id) || liked.has(x.id) || have.has(x.id) || fresh.has(x.id)) continue;
-        if ((x.duration || 0) > 600) continue; // mixes and long videos aren't songs to swipe
-        fresh.set(x.id, metaOf(x));
-      }
+      for (const x of shuffle(r?.ok ? r.data : [])) if (x?.id !== seed) swipeAccept(batch, x);
     }
-    st.deck.push(...shuffle([...fresh.values()]));
+    st.deck.push(...swipeInterleave(batch.deck.slice(before)));
   } catch { /* try again on the next swipe */ }
   st.refilling = false;
   if (swipeState === st && !document.querySelector('.swcard.top')) swipeRender(st);
