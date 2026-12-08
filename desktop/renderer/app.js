@@ -104,6 +104,8 @@ function heroColor(text) {
   return `hsl(${h}, 48%, 24%)`;
 }
 function renderPage(title, page, keepScroll) {
+  state.page = page;
+  state.pageTitle = title;
   state.sections = page.sections || [];
   state.pageTools = null;
   clearSelection();
@@ -118,10 +120,10 @@ function renderPage(title, page, keepScroll) {
   const allSongs = state.sections.flatMap((s) => s.items).filter((x) => (x.kind || 'song') === 'song');
   if (page.header?.title) {
     if (!page.header.thumbnail) page.header.thumbnail = big(allSongs.find((s) => s.thumbnail)?.thumbnail || '');
-    html += `<div class="phead">${page.header.thumbnail ? `<img src="${esc(page.header.thumbnail)}" alt="" />` : ''}<div><div class="pk">${esc(page.kindLabel || '')}</div><div class="pt">${esc(page.header.title)}</div><div class="a">${esc(page.header.subtitle || '')}</div>${page.kindLabel === 'Playlist' && allSongs.length >= 3 ? genreHtml(page.genreInfo) : ''}</div></div>`;
+    html += `<div class="phead">${page.header.thumbnail ? `<img src="${esc(page.header.thumbnail)}" alt="" />` : ''}<div><div class="pk">${esc(page.kindLabel || '')}</div><div class="pt">${esc(page.header.title)}</div><div class="a">${esc(page.header.subtitle || '')}</div>${page.kindLabel === 'Playlist' && (allSongs.length >= 3 || page.genreFilter) ? genreHtml(page.genreInfo, page.genreFilter) : ''}</div></div>`;
   }
   if (allSongs.length && (page.header?.title || state.sections.length === 1)) {
-    html += `<div class="actions"><button class="bigplay" data-playall="1" title="Shuffle play">${ic('play')}</button><button class="pill" data-dlall="1" title="Save these songs for offline">${ic('download')} Download</button>${nav.current?.playlistId ? `<button class="pill" data-cleanup="1" title="Swipe through this playlist: keep or remove each song">${ic('cards')} Clean up</button><button class="pill" data-split="1" title="Make smaller playlists from this one, one per genre">${ic('split')} Split by genre</button>` : ''}${page.syncable ? `<button class="pill" data-refresh="1" title="Build a fresh list">${ic('repeat')} Refresh</button><button class="pill" data-sync="1" title="Create or update this playlist on your YouTube account">${ic('sync')} Sync to my account</button>` : ''}<span class="hint">${allSongs.length} songs</span></div>`;
+    html += `<div class="actions"><button class="bigplay" data-playall="1" title="Shuffle play">${ic('play')}</button><button class="pill" data-dlall="1" title="Save these songs for offline">${ic('download')} Download</button>${nav.current?.playlistId ? `<button class="pill" data-cleanup="1" title="Swipe through this playlist: keep or remove each song">${ic('cards')} Clean up</button>` : ''}${page.syncable ? `<button class="pill" data-refresh="1" title="Build a fresh list">${ic('repeat')} Refresh</button><button class="pill" data-sync="1" title="Create or update this playlist on your YouTube account">${ic('sync')} Sync to my account</button>` : ''}<span class="hint">${allSongs.length} songs</span></div>`;
   }
   state.sections.forEach((sec, si) => {
     const items = sec.items.map((it) => ({ ...it, kind: it.kind || 'song' }));
@@ -150,7 +152,7 @@ function renderPage(title, page, keepScroll) {
 }
 // ---------- playlist genre summary ----------
 const GENRE_COLORS = ['var(--accent)', '#e0a3ff', '#7dd3fc', '#fca5a5', '#fde68a', '#86efac'];
-function genreHtml(info) {
+function genreHtml(info, selected) {
   if (!info) return '<div class="genres" id="genres"><span class="gload">Working out the genres…</span></div>';
   const list = info.genres || [];
   if (!list.length) return '<div class="genres" id="genres"></div>';
@@ -158,8 +160,10 @@ function genreHtml(info) {
   const rest = Math.max(0, 1 - top.reduce((a, g) => a + g.share, 0));
   const pct = (x) => Math.round(x * 100);
   const bar = top.map((g, i) => `<i style="width:${g.share * 100}%;background:${GENRE_COLORS[i]}"></i>`).join('') + (rest > 0.005 ? `<i style="width:${rest * 100}%;background:#ffffff22"></i>` : '');
-  const chips = top.map((g, i) => `<span class="gchip"><b style="background:${GENRE_COLORS[i]}"></b>${esc(g.name)} <em>${pct(g.share)}%</em></span>`).join('');
-  return `<div class="genres" id="genres" title="Based on ${info.matched} of the songs, matched on Deezer"><div class="gmain">Mostly <strong>${esc(top[0].name)}</strong></div><div class="gbar">${bar}</div><div class="gchips">${chips}</div></div>`;
+  const chips = top.map((g, i) => `<button class="gchip${selected === g.name ? ' on' : ''}" data-genre="${esc(g.name)}" title="Play just the ${esc(g.name)} songs"><b style="background:${GENRE_COLORS[i]}"></b>${esc(g.name)} <em>${pct(g.share)}%</em></button>`).join('')
+    + (selected ? '<button class="gchip all" data-genre="">✕ Show all</button>' : '');
+  const hint = selected ? `Showing only ${esc(selected)} songs` : 'Tap a genre to play just those songs';
+  return `<div class="genres" id="genres" title="Based on ${info.matched} of the songs, matched on Deezer"><div class="gmain">Mostly <strong>${esc(top[0].name)}</strong></div><div class="gbar">${bar}</div><div class="gchips">${chips}</div><div class="ghint" id="ghint">${hint}</div></div>`;
 }
 function loadGenres(page, songs) {
   page.genreLoading = true;
@@ -169,8 +173,38 @@ function loadGenres(page, songs) {
     .finally(() => {
       page.genreLoading = false;
       const el = $('genres');
-      if (el && state.sections === page.sections) el.outerHTML = genreHtml(page.genreInfo);
+      if (el && state.sections === page.sections) el.outerHTML = genreHtml(page.genreInfo, page.genreFilter);
     });
+}
+// Tap a genre in the bar: show and play only that genre's songs. Tap it again (or Show all) for the whole playlist.
+let genrePicking = false;
+async function pickGenre(genre) {
+  const page = state.page;
+  if (!page || genrePicking) return;
+  page.fullSections ||= page.sections;
+  if (!genre || page.genreFilter === genre) {
+    page.genreFilter = null;
+    page.sections = page.fullSections;
+    return renderPage(state.pageTitle, page, true);
+  }
+  const songs = page.fullSections.flatMap((sec) => sec.items || []).filter((x) => x.kind === 'song');
+  if (!page.genreMap || songs.some((x) => !(x.id in page.genreMap))) {
+    genrePicking = true;
+    splitProgress = (done, total) => { if ($('ghint')) $('ghint').textContent = `Sorting songs by genre… ${done} of ${total}`; };
+    splitProgress(0, songs.length);
+    const r = await window.api.genresAll(songs.map(({ id, title, artist }) => ({ id, title, artist })));
+    splitProgress = null;
+    genrePicking = false;
+    if (state.page !== page) return;
+    if (!r.ok) { toast(`Couldn't sort the songs: ${String(r.error).slice(0, 80)}`); return renderPage(state.pageTitle, page, true); }
+    page.genreMap = r.data;
+  }
+  const picked = songs.filter((x) => page.genreMap[x.id] === genre);
+  if (!picked.length) { toast(`No ${genre} songs found`); return renderPage(state.pageTitle, page, true); }
+  page.genreFilter = genre;
+  page.sections = page.fullSections.map((sec) => ({ ...sec, items: (sec.items || []).filter((x) => x.kind !== 'song' || page.genreMap[x.id] === genre) }));
+  renderPage(state.pageTitle, page, true);
+  playFromList(picked.map(metaOf), picked[Math.floor(Math.random() * picked.length)].id);
 }
 function cardSong(c, si, i) {
   return `<div class="card-i" data-s="${si}" data-i="${i}">
@@ -346,10 +380,11 @@ $('list').addEventListener('click', async (e) => {
   if (goView) return show(goView.dataset.goview);
   if (e.target.closest('[data-refresh]')) { nav.current.force = true; return openPage(nav.current, false); }
   if (e.target.closest('[data-retry]')) return openPage(nav.current, false);
-  if (e.target.closest('[data-cleanup]') || e.target.closest('[data-split]')) {
-    const songs = state.sections.flatMap((s) => s.items).filter((x) => x.kind === 'song').map(metaOf);
-    const pid = nav.current.playlistId, name = nav.current.title;
-    return openPage(e.target.closest('[data-cleanup]') ? swipeDesc({ mode: 'cleanup', playlistId: pid, title: name, songs }) : splitDesc(pid, name, songs));
+  const genreBtn = e.target.closest('[data-genre]');
+  if (genreBtn) return pickGenre(genreBtn.dataset.genre || null);
+  if (e.target.closest('[data-cleanup]')) {
+    const songs = (state.page?.fullSections || state.sections).flatMap((s) => s.items).filter((x) => x.kind === 'song').map(metaOf);
+    return openPage(swipeDesc({ mode: 'cleanup', playlistId: nav.current.playlistId, title: nav.current.title, songs }));
   }
   if (e.target.closest('[data-dlall]')) {
     const songs = state.sections.flatMap((s) => s.items).filter((x) => x.kind === 'song');

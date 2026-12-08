@@ -249,17 +249,21 @@ fun LocalPlaylistScreen(
         mutableStateOf(TextFieldValue())
     }
 
+    // Tapping a genre in the genre bar narrows the list to that genre (and plays it); null = whole playlist.
+    var genreFilter by remember { mutableStateOf<String?>(null) }
+    var genreMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var genreProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
     val filteredSongs =
-        remember(songs, query) {
-            if (query.text.isEmpty()) {
-                songs
-            } else {
-                songs.filter { song ->
-                    song.song.song.title
-                        .contains(query.text, ignoreCase = true) ||
+        remember(songs, query, genreFilter, genreMap) {
+            songs
+                .filter { song -> genreFilter == null || genreMap[song.song.id] == genreFilter }
+                .filter { song ->
+                    query.text.isEmpty() ||
+                        song.song.song.title
+                            .contains(query.text, ignoreCase = true) ||
                         song.song.artists.fastAny { it.name.contains(query.text, ignoreCase = true) }
                 }
-            }
         }
 
     val focusRequester = remember { FocusRequester() }
@@ -341,7 +345,8 @@ fun LocalPlaylistScreen(
             sortType == PlaylistSongSortType.CUSTOM &&
             !locked &&
             !selection &&
-            !isSearching
+            !isSearching &&
+            genreFilter == null
     val isSwipeToDeleteEnabled =
         editable &&
             !locked &&
@@ -929,6 +934,37 @@ fun LocalPlaylistScreen(
                                 moe.rukamori.archivetune.ui.component.PlaylistGenreSummary(
                                     key = "local:${playlist.playlist.id}",
                                     songs = remember(songs) { songs.map { moe.rukamori.archivetune.ui.component.GenreSong(it.song.song.id, it.song.song.title, it.song.artists.firstOrNull()?.name.orEmpty()) } },
+                                    selected = genreFilter,
+                                    sortingProgress = genreProgress,
+                                    onSelect = { genre ->
+                                        if (genre == null) {
+                                            genreFilter = null
+                                        } else if (genreProgress == null) {
+                                            coroutineScope.launch {
+                                                val all = songs.map { moe.rukamori.archivetune.ui.component.GenreSong(it.song.song.id, it.song.song.title, it.song.artists.firstOrNull()?.name.orEmpty()) }
+                                                if (all.any { it.id !in genreMap }) {
+                                                    genreProgress = 0 to all.size
+                                                    genreMap =
+                                                        try {
+                                                            moe.rukamori.archivetune.ui.component.PlaylistGenres.genresFor(context, all) { done, total -> genreProgress = done to total }
+                                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                                            throw e
+                                                        } catch (e: Exception) {
+                                                            genreMap
+                                                        } finally {
+                                                            genreProgress = null
+                                                        }
+                                                }
+                                                val picked = songs.filter { genreMap[it.song.id] == genre }
+                                                if (picked.isNotEmpty()) {
+                                                    genreFilter = genre
+                                                    playerConnection.playQueue(
+                                                        ListQueue(title = "${playlist.playlist.name} · $genre", items = picked.map { it.song.toMediaItem() }),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
                                 )
                                 if (playlist.playlist.isEditable && songs.size > 1) {
                                     androidx.compose.foundation.layout.Row(
@@ -938,9 +974,6 @@ fun LocalPlaylistScreen(
                                         androidx.compose.material3.FilledTonalButton(
                                             onClick = { navController.navigate("swipe/${playlist.playlist.id}") },
                                         ) { Text("Clean up") }
-                                        androidx.compose.material3.FilledTonalButton(
-                                            onClick = { navController.navigate("split_genre/${playlist.playlist.id}") },
-                                        ) { Text("Split by genre") }
                                     }
                                 }
                             }
@@ -991,7 +1024,7 @@ fun LocalPlaylistScreen(
             // Songs List
             if (!selection) {
                 itemsIndexed(
-                    items = if (isSearching) filteredSongs else mutableSongs,
+                    items = if (isSearching || genreFilter != null) filteredSongs else mutableSongs,
                     key = { _, song -> song.map.id },
                 ) { index, song ->
                     ReorderableItem(
@@ -1114,11 +1147,13 @@ fun LocalPlaylistScreen(
                                                 if (song.song.id == mediaMetadata?.id) {
                                                     playerConnection.player.togglePlayPause()
                                                 } else {
+                                                    // While a genre is picked, play within that genre.
+                                                    val source = if (genreFilter != null) filteredSongs else songs
                                                     playerConnection.playQueue(
                                                         ListQueue(
-                                                            title = playlist!!.playlist.name,
-                                                            items = songs.map { it.song.toMediaItem() },
-                                                            startIndex = songs.indexOfFirst { it.map.id == song.map.id },
+                                                            title = playlist!!.playlist.name + (genreFilter?.let { " · $it" } ?: ""),
+                                                            items = source.map { it.song.toMediaItem() },
+                                                            startIndex = source.indexOfFirst { it.map.id == song.map.id }.coerceAtLeast(0),
                                                         ),
                                                     )
                                                 }
@@ -1211,7 +1246,7 @@ fun LocalPlaylistScreen(
                                                         playerConnection.playQueue(
                                                             ListQueue(
                                                                 title = playlist!!.playlist.name,
-                                                                items = songs.map { it.song.toMediaItem() },
+                                                                items = filteredSongs.map { it.song.toMediaItem() },
                                                                 startIndex = index,
                                                             ),
                                                         )

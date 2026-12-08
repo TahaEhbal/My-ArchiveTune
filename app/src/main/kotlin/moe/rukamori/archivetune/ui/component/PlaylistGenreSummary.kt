@@ -4,6 +4,7 @@ package moe.rukamori.archivetune.ui.component
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -305,12 +306,18 @@ object PlaylistGenres {
             .trim()
 }
 
-/** "Mostly Hip-Hop" line, a coloured bar and the top genres with their share, under a playlist header. */
+/**
+ * "Mostly Hip-Hop" line, a coloured bar and the top genres with their share, under a playlist header.
+ * Tapping a genre narrows the playlist to that genre ([onSelect]); tapping it again or "Show all" clears it.
+ */
 @Composable
 fun PlaylistGenreSummary(
     key: String,
     songs: List<GenreSong>,
     modifier: Modifier = Modifier,
+    selected: String? = null,
+    sortingProgress: Pair<Int, Int>? = null,
+    onSelect: ((String?) -> Unit)? = null,
 ) {
     if (songs.size < 3) return
     val context = LocalContext.current
@@ -368,18 +375,61 @@ fun PlaylistGenreSummary(
         }
         Spacer(Modifier.height(8.dp))
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             top.forEachIndexed { i, g ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val isSelected = selected == g.name
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isSelected) palette[i].copy(alpha = 0.28f) else Color.White.copy(alpha = 0.06f))
+                            .then(
+                                if (onSelect != null) {
+                                    Modifier.clickable { onSelect(if (isSelected) null else g.name) }
+                                } else {
+                                    Modifier
+                                },
+                            ).padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(palette[i]))
                     Spacer(Modifier.width(6.dp))
-                    Text(g.name, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        g.name,
+                        fontSize = 13.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Spacer(Modifier.width(4.dp))
                     Text("${(g.share * 100).toInt()}%", fontSize = 13.sp, color = dim)
                 }
             }
+            if (selected != null && onSelect != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                            .clickable { onSelect(null) }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text("✕  Show all", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+        when {
+            sortingProgress != null ->
+                Text(
+                    "Sorting songs by genre… ${sortingProgress.first} of ${sortingProgress.second}",
+                    color = dim,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            selected == null && onSelect != null ->
+                Text("Tap a genre to play just those songs", color = dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

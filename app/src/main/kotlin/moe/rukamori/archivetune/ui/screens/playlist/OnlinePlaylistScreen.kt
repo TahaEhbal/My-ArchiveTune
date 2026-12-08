@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
@@ -200,18 +201,21 @@ fun OnlinePlaylistScreen(
     var query by
         rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
 
+    // Tapping a genre in the genre bar narrows the list to that genre (and plays it); null = whole playlist.
+    var genreFilter by remember { mutableStateOf<String?>(null) }
+    var genreMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var genreProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
     val filteredSongs =
-        remember(songs, query) {
-            if (query.text.isEmpty()) {
-                songs.mapIndexed { index, song -> index to song }
-            } else {
-                songs
-                    .mapIndexed { index, song -> index to song }
-                    .filter { (_, song) ->
+        remember(songs, query, genreFilter, genreMap) {
+            songs
+                .mapIndexed { index, song -> index to song }
+                .filter { (_, song) -> genreFilter == null || genreMap[song.id] == genreFilter }
+                .filter { (_, song) ->
+                    query.text.isEmpty() ||
                         song.title.contains(query.text, ignoreCase = true) ||
-                            song.artists.fastAny { it.name.contains(query.text, ignoreCase = true) }
-                    }
-            }
+                        song.artists.fastAny { it.name.contains(query.text, ignoreCase = true) }
+                }
         }
 
     val focusRequester = remember { FocusRequester() }
@@ -635,6 +639,40 @@ fun OnlinePlaylistScreen(
                                 moe.rukamori.archivetune.ui.component.PlaylistGenreSummary(
                                     key = "yt:${playlist.id}",
                                     songs = remember(songs) { songs.map { moe.rukamori.archivetune.ui.component.GenreSong(it.id, it.title, it.artists.firstOrNull()?.name.orEmpty()) } },
+                                    selected = genreFilter,
+                                    sortingProgress = genreProgress,
+                                    onSelect = { genre ->
+                                        if (genre == null) {
+                                            genreFilter = null
+                                        } else if (genreProgress == null) {
+                                            coroutineScope.launch {
+                                                val all = songs.map { moe.rukamori.archivetune.ui.component.GenreSong(it.id, it.title, it.artists.firstOrNull()?.name.orEmpty()) }
+                                                if (all.any { it.id !in genreMap }) {
+                                                    genreProgress = 0 to all.size
+                                                    genreMap =
+                                                        try {
+                                                            moe.rukamori.archivetune.ui.component.PlaylistGenres.genresFor(context, all) { done, total -> genreProgress = done to total }
+                                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                                            throw e
+                                                        } catch (e: Exception) {
+                                                            genreMap
+                                                        } finally {
+                                                            genreProgress = null
+                                                        }
+                                                }
+                                                val picked = songs.filter { genreMap[it.id] == genre }
+                                                if (picked.isNotEmpty()) {
+                                                    genreFilter = genre
+                                                    playerConnection.playQueue(
+                                                        moe.rukamori.archivetune.playback.queues.ListQueue(
+                                                            title = "${playlist.title} · $genre",
+                                                            items = picked.map { it.toMediaItem() },
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
                                 )
                             }
                         }
