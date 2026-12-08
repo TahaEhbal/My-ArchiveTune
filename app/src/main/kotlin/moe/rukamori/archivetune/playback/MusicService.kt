@@ -708,6 +708,17 @@ class MusicService :
             ?.takeIf { it.isNotEmpty() }
 
     private fun ResolvedAudioStream.toPlaybackData(mediaId: String): YTPlayerUtils.PlaybackData {
+        // Know the song's loudness before it starts, so volume levelling applies from the first second
+        // instead of the song blasting at full volume until its details are saved.
+        sequenceOf(perceptualLoudnessDb, loudnessDb)
+            .mapNotNull { it?.toFloat() }
+            .firstOrNull { it.isFinite() }
+            ?.let { db ->
+                val factor = 10f.pow(-db / 20)
+                if (factor.isFinite()) {
+                    audioNormalizationFactorCache[mediaId] = factor.coerceIn(MIN_AUDIO_NORMALIZATION_FACTOR, MAX_AUDIO_NORMALIZATION_FACTOR)
+                }
+            }
         val resolvedMimeType =
             if (codecs.isBlank()) {
                 mimeType
@@ -3095,7 +3106,8 @@ class MusicService :
             return factor
         }
 
-        return audioNormalizationFactorCache[currentMediaId] ?: 1f
+        // Loudness not known yet: keep the current level rather than jumping to full volume.
+        return audioNormalizationFactorCache[currentMediaId] ?: normalizeFactor.value.takeIf { it.isFinite() && it > 0f } ?: 1f
     }
 
     private fun FormatEntity.normalizationLoudnessDb(): Float? =
