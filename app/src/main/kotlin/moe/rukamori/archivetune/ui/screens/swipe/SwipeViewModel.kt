@@ -10,6 +10,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +23,8 @@ import moe.rukamori.archivetune.db.entities.PlaylistSongMap
 import moe.rukamori.archivetune.db.entities.Song
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.innertube.YouTube
+import moe.rukamori.archivetune.innertube.models.SongItem
+import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.repository.RecommendedPlaylistRepository
 import moe.rukamori.archivetune.ui.menu.removeSongFromRemotePlaylist
 import moe.rukamori.archivetune.utils.SyncUtils
@@ -50,6 +53,7 @@ data class SwipeUiState(
     val liked: Int = 0,
     val canUndo: Boolean = false,
     val message: String? = null,
+    val refilling: Boolean = false,
 )
 
 /**
@@ -74,9 +78,91 @@ class SwipeViewModel
         val state: StateFlow<SwipeUiState> = _state.asStateFlow()
         private val undo = ArrayDeque<Pair<SwipeCard, Boolean>>()
 
+        // Endless discover: when cards run low, more come from YouTube's "songs like this" for songs you
+        // just swiped right on, your liked songs and your most played, so they stay close to your taste.
+        private val sessionLikes = ArrayList<String>()
+        private val usedSeeds = HashSet<String>()
+        private val seedPool = ArrayDeque<String>()
+        private var refillJob: Job? = null
+
         init {
-            viewModelScope.launch { load() }
+            viewModelScope.launch {
+                load()
+                maybeRefill()
+            }
         }
+
+        private fun maybeRefill() {
+            if (playlistId != null || refillJob?.isActive == true || _state.value.deck.size >= REFILL_AT) return
+            refillJob =
+                viewModelScope.launch(Dispatchers.IO) {
+                    _state.update { it.copy(refilling = true) }
+                    try {
+                        refill()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.w(e, "Swipe refill failed")
+                    } finally {
+                        _state.update { it.copy(refilling = false) }
+                    }
+                }
+        }
+
+        private suspend fun refill() {
+            val seen = readSet(seenKey)
+            val fresh = LinkedHashMap<String, SwipeCard>()
+            var attempts = 0
+            while (fresh.size < 15 && attempts < 5) {
+                attempts++
+                val seed = nextSeed() ?: break
+                val items =
+                    YouTube
+                        .next(WatchEndpoint(videoId = seed, playlistId = "RDAMVM$seed"))
+                        .getOrNull()
+                        ?.items
+                        .orEmpty()
+                val inDeck = _state.value.deck.mapTo(HashSet()) { it.id }
+                for (item in items) {
+                    if (item.id == seed || item.id in seen || item.id in inDeck || item.id in fresh) continue
+                    if ((item.duration ?: 0) > 10 * 60) continue // mixes and long videos aren't songs to swipe
+                    if (database.getSongById(item.id)?.song?.liked == true) continue
+                    fresh[item.id] = item.toCard()
+                }
+            }
+            if (fresh.isNotEmpty()) {
+                _state.update { s -> s.copy(deck = s.deck + fresh.values.shuffled(), message = null) }
+            } else if (_state.value.deck.isEmpty()) {
+                _state.update {
+                    it.copy(message = "Couldn't find more songs right now. Check your connection, or like a few songs and come back.")
+                }
+            }
+        }
+
+        private suspend fun nextSeed(): String? {
+            // Strongest signal first: what you've just swiped right on.
+            sessionLikes.lastOrNull { it !in usedSeeds }?.let {
+                usedSeeds += it
+                return it
+            }
+            if (seedPool.isEmpty()) {
+                val monthAgo = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
+                val liked = database.likedSongsByCreateDateAsc().first().map { it.id }.takeLast(300)
+                val top = database.mostPlayedSongs(fromTimeStamp = monthAgo, limit = 60).first().map { it.id }
+                seedPool.addAll((liked.shuffled().take(80) + top).shuffled().distinct().filter { it !in usedSeeds })
+                if (seedPool.isEmpty()) usedSeeds.clear() // went through everything: start the rotation again
+            }
+            return seedPool.removeFirstOrNull()?.also { usedSeeds += it }
+        }
+
+        private fun SongItem.toCard() =
+            SwipeCard(
+                id = id,
+                title = title,
+                artist = artists.joinToString(", ") { it.name },
+                thumbnailUrl = thumbnail,
+                mediaItem = toMediaItem(),
+            )
 
         private val seenKey get() = "seen"
         private val cleanKey get() = "clean:$playlistId"
@@ -86,7 +172,7 @@ class SwipeViewModel
         private fun writeSet(
             key: String,
             set: Set<String>,
-        ) = prefs.edit().putStringSet(key, set).apply()
+        ) = prefs.edit().putStringSet(key, if (set.size > 5000) set.toList().takeLast(4000).toSet() else set).apply()
 
         private suspend fun load() {
             val result =
@@ -135,11 +221,7 @@ class SwipeViewModel
                     deck = deck,
                     total = total,
                     message =
-                        if (deck.isEmpty() && playlistId == null) {
-                            "No new songs to swipe right now. Your Recommended for you list builds from “the main playlist”."
-                        } else {
-                            null
-                        },
+                        null,
                 )
             }
         }
@@ -168,6 +250,7 @@ class SwipeViewModel
                     canUndo = true,
                 )
             }
+            maybeRefill()
             viewModelScope.launch(Dispatchers.IO) {
                 try {
                     if (playlistId != null) {
@@ -175,7 +258,10 @@ class SwipeViewModel
                         if (!right) removeFromPlaylist(card)
                     } else {
                         writeSet(seenKey, readSet(seenKey).apply { add(card.id) })
-                        if (right) setLiked(card.id, true)
+                        if (right) {
+                            sessionLikes += card.id
+                            setLiked(card.id, true)
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -204,7 +290,10 @@ class SwipeViewModel
                         if (!right) addBack(card)
                     } else {
                         writeSet(seenKey, readSet(seenKey).apply { remove(card.id) })
-                        if (right) setLiked(card.id, false)
+                        if (right) {
+                            sessionLikes.remove(card.id)
+                            setLiked(card.id, false)
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -215,6 +304,10 @@ class SwipeViewModel
         }
 
         fun clearMessage() = _state.update { it.copy(message = null) }
+
+        private companion object {
+            const val REFILL_AT = 8
+        }
 
         private suspend fun setLiked(
             songId: String,

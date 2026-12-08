@@ -367,6 +367,9 @@ private fun HomeContent(
                             .fillMaxWidth()
                             .align(Alignment.TopCenter),
                 ) {
+                    item(key = "home_swipe_card", contentType = "swipe_card") {
+                        SwipeHomeCard(onClick = { navController.navigate("swipe") })
+                    }
                     if (uiState.showCategoryChips && ShowTrimmedSections) { // category chips row removed
                         item(
                             key = "home_category_chips",
@@ -712,3 +715,40 @@ private fun isWantedHomeSection(title: String?): Boolean = title != null && Want
 
 // Sections removed from this build; a non-constant flag keeps smart casts working.
 private val ShowTrimmedSections: Boolean = System.getProperty("archivetune.showTrimmed") == "1"
+
+/** Top of Home: opens the endless Swipe page. */
+@Composable
+private fun SwipeHomeCard(onClick: () -> Unit) {
+    androidx.compose.material3.Surface(
+        onClick = onClick,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        androidx.compose.foundation.layout.Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(R.drawable.favorite),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(28.dp),
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.size(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Swipe new music",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Text(
+                    "Endless songs picked from what you like. Right to like, left to skip.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                )
+            }
+        }
+    }
+}

@@ -135,6 +135,12 @@ fun SwipeScreen(
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when {
                 state.loading -> CircularProgressIndicator()
+                top == null && state.refilling && !state.cleanup ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(Modifier.height(12.dp))
+                        Text("Finding more songs like the ones you love…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 top == null ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
