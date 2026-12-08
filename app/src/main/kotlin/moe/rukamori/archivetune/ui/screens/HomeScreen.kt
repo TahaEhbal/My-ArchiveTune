@@ -94,6 +94,8 @@ fun HomeScreen(
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val menuState = LocalMenuState.current
+    val tasteRowsViewModel: TasteRowsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    val tasteRows by tasteRowsViewModel.rows.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
 
     val screenState by viewModel.screenState.collectAsStateWithLifecycle()
@@ -354,7 +356,10 @@ private fun HomeContent(
 
         ExpressivePullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
-            onRefresh = { onAction(HomeAction.Refresh) },
+            onRefresh = {
+                onAction(HomeAction.Refresh)
+                tasteRowsViewModel.refresh()
+            },
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -369,6 +374,11 @@ private fun HomeContent(
                 ) {
                     item(key = "home_swipe_card", contentType = "swipe_card") {
                         SwipeHomeCard(onClick = { navController.navigate("swipe") })
+                    }
+                    tasteRowItems(tasteRows) { row, index ->
+                        playerConnection.playQueue(
+                            ListQueue(title = row.title, items = row.songs.map { it.mediaItem }, startIndex = index),
+                        )
                     }
                     if (uiState.showCategoryChips && ShowTrimmedSections) { // category chips row removed
                         item(
