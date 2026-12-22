@@ -295,6 +295,13 @@ fun buildSettingsContent(
             )
             add(
                 SettingsGroup(
+                    key = "integration",
+                    title = stringResource(R.string.integration),
+                    items = listOf(androidAuto),
+                ),
+            )
+            add(
+                SettingsGroup(
                     key = "storage",
                     title = stringResource(R.string.storage),
                     items = listOf(storage, backupRestore),
