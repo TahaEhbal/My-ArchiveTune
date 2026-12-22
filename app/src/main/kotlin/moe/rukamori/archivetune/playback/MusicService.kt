@@ -2630,6 +2630,9 @@ class MusicService :
                 ).setOnAudioFocusChangeListener { focusChange ->
                     handleAudioFocusChange(focusChange)
                 }.setAcceptsDelayedFocusGain(true)
+                // We lower the volume ourselves when another app talks briefly (Maps directions), instead
+                // of Android's automatic ducking, which can leave the music very quiet until navigation ends.
+                .setWillPauseWhenDucked(true)
                 .build()
     }
 
@@ -3142,7 +3145,10 @@ class MusicService :
         return false
     }
 
+    private var duckTimeoutJob: Job? = null
+
     private fun handleAudioFocusChange(focusChange: Int) {
+        if (focusChange != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) duckTimeoutJob?.cancel()
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
@@ -3173,10 +3179,20 @@ class MusicService :
             }
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                hasAudioFocus = false
-                pauseForAudioFocusLoss(resumeWhenFocusReturns = true)
-
+                // Another app speaks over the music for a moment (e.g. Maps directions): keep playing, quieter.
+                hasAudioFocus = true
+                audioFocusVolumeFactor.value = AUDIO_FOCUS_DUCK_FACTOR
                 lastAudioFocusState = focusChange
+                // If that app never hands the audio back, don't leave the music stuck quiet.
+                duckTimeoutJob?.cancel()
+                duckTimeoutJob =
+                    scope.launch {
+                        delay(AUDIO_FOCUS_DUCK_TIMEOUT_MS)
+                        if (lastAudioFocusState == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                            Timber.tag("MusicService").i("Still ducked after ${AUDIO_FOCUS_DUCK_TIMEOUT_MS}ms; restoring volume")
+                            audioFocusVolumeFactor.value = 1f
+                        }
+                    }
             }
 
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT -> {
@@ -9271,6 +9287,8 @@ class MusicService :
         const val AUDIO_ROUTE_RECOVERY_RESUME_DELAY_MS = 150L
         const val DEVICE_MUTE_PLAYBACK_NOTICE_INTERVAL_MS = 1_200L
         const val MIN_AUDIO_FOCUS_VOLUME_FACTOR = 0.2f
+        const val AUDIO_FOCUS_DUCK_FACTOR = 0.35f
+        const val AUDIO_FOCUS_DUCK_TIMEOUT_MS = 15_000L
         const val MIN_AUDIO_NORMALIZATION_FACTOR = 0.25f
         const val MAX_AUDIO_NORMALIZATION_FACTOR = 1.414f
         const val EFFECTIVE_VOLUME_RAMP_FRAME_MS = 16L
