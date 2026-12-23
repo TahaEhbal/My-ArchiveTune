@@ -1,6 +1,6 @@
 name: Personal APK
 
-# Builds a single phone-ready APK that needs no secrets or signing keys, then
+# Builds a phone APK (64-bit) and a car screen APK (32-bit) that need no secrets or signing keys, then
 # publishes it as a GitHub Release so the app's built-in updater can find it.
 # It uses the debug variant, so it installs NEXT TO the original ArchiveTune
 # (package moe.rukamori.archivetune.debug) and does not touch its data.
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build optimised APK (arm64)
+    name: Build optimised APKs (phone and car)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -67,30 +67,39 @@ jobs:
 
       # Version numbers go up with every build so the in-app updater can tell
       # when a newer build exists. The updater looks at this repository's releases.
-      - name: Build optimised APK
-        run: >
-          ./gradlew assembleGmsMobileArm64Personal
-          -PnightlyVersionName=${VERSION_NAME}
-          -PbuildVersionCode=$((142 + VERSION_CODE))
+      - name: Build optimised APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for ABI in Arm64 Armeabi; do
+            ./gradlew "assembleGmsMobile${ABI}Personal" \
+              -PnightlyVersionName="${VERSION_NAME}" \
+              -PbuildVersionCode=$((142 + VERSION_CODE))
+          done
         env:
           RELEASE_GITHUB_OWNER: ${{ github.repository_owner }}
           RELEASE_GITHUB_REPO: ${{ github.event.repository.name }}
 
-      - name: Collect APK
+      - name: Collect APKs
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p out
-          APK="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
-          test -n "$APK"
-          # The updater looks for exactly this file name in each release.
-          cp "$APK" out/app-gms-mobile-arm64-release.apk
+          PHONE="$(find app/build/outputs/apk -type f -ipath '*arm64*' -name '*.apk' | head -n 1)"
+          CAR="$(find app/build/outputs/apk -type f -ipath '*armeabi*' -name '*.apk' | head -n 1)"
+          test -n "$PHONE"
+          test -n "$CAR"
+          # The updater looks for exactly these app-gms-mobile-* names in each release.
+          cp "$PHONE" out/app-gms-mobile-arm64-release.apk
+          cp "$CAR" out/app-gms-mobile-armeabi-release.apk
+          # Same 32-bit build under a short name, for typing on the car screen.
+          cp "$CAR" out/car.apk
           ls -l out
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ArchiveTune-personal-arm64-debug
+          name: ArchiveTune-personal-debug
           path: out/*.apk
           if-no-files-found: error
 
@@ -101,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           NOTES="$(git log -1 --pretty=%B)"
-          gh release create "v${VERSION_NAME}" out/app-gms-mobile-arm64-release.apk \
+          gh release create "v${VERSION_NAME}" out/*.apk \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "${VERSION_NAME}" \
