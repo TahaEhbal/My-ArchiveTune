@@ -150,6 +150,7 @@ fun PlayerMenu(
         remember(deviceMusicVolumeController) {
             { volume: Float -> deviceMusicVolumeController.setVolumeFraction(volume) }
         }
+    val appVolume by playerConnection.service.playerVolume.collectAsState()
     val activityResultLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     val librarySong by database.song(mediaMetadata.id).collectAsState(initial = null)
@@ -487,6 +488,13 @@ fun PlayerMenu(
                     volume = deviceMusicVolumeController.volumeFraction,
                     onVolumeChange = onPlayerVolumeChange,
                 )
+                // The app's own level. Unlike the phone volume, this also changes what
+                // is heard through Android Auto.
+                PlayerVolumeCard(
+                    volume = appVolume,
+                    onVolumeChange = { playerConnection.service.playerVolume.value = it.coerceIn(0f, 1f) },
+                    title = stringResource(R.string.app_volume),
+                )
             }
             MenuQuickActions(actions = quickActions)
         },
@@ -643,6 +651,7 @@ private fun PlayerVolumeCard(
     volume: Float,
     onVolumeChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    title: String = stringResource(R.string.volume),
 ) {
     val safeVolume = volume.coerceIn(0f, 1f)
     val isMuted = safeVolume <= 0f
@@ -670,7 +679,7 @@ private fun PlayerVolumeCard(
                 )
 
                 Text(
-                    text = stringResource(R.string.volume),
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -685,6 +694,7 @@ private fun PlayerVolumeCard(
             VolumeSliderL(
                 value = safeVolume,
                 onValueChange = onVolumeChange,
+                label = title,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -696,12 +706,12 @@ private fun PlayerVolumeCard(
 private fun VolumeSliderL(
     value: Float,
     onValueChange: (Float) -> Unit,
+    label: String,
     modifier: Modifier = Modifier,
 ) {
     val safeValue = value.coerceIn(0f, 1f)
     var sliderValue by remember { mutableFloatStateOf(safeValue) }
     var isDragging by remember { mutableStateOf(false) }
-    val volumeLabel = stringResource(R.string.volume)
 
     LaunchedEffect(safeValue) {
         if (!isDragging) sliderValue = safeValue
@@ -722,7 +732,7 @@ private fun VolumeSliderL(
             onValueChange(coerced)
         },
         onValueChangeFinished = { isDragging = false },
-        modifier = modifier.semantics { contentDescription = volumeLabel },
+        modifier = modifier.semantics { contentDescription = label },
         colors =
             SliderDefaults.colors(
                 inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
