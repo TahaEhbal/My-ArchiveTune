@@ -85,6 +85,7 @@ val AndroidAutoMeteredPlaybackKey = booleanKey("androidAutoMeteredPlayback")
 val AndroidAutoMeteredArtworkKey = booleanKey("androidAutoMeteredArtwork")
 val AndroidAutoPrimaryActionKey = stringKey("androidAutoPrimaryAction")
 val AndroidAutoSecondaryActionKey = stringKey("androidAutoSecondaryAction")
+val AndroidAutoLyricsKey = booleanKey("androidAutoLyrics")
 val ThumbnailCornerRadiusKey = floatKey("thumbnailCornerRadius")
 val CropThumbnailToSquareKey = booleanKey("cropThumbnailToSquare")
 

@@ -10,6 +10,7 @@ package moe.rukamori.archivetune.playback
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.DeviceInfo
+import androidx.media3.common.FlagSet
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -30,6 +31,36 @@ internal class MediaSessionNavigationPlayer(
     player: Player,
 ) : ForwardingPlayer(player) {
     private val listeners = mutableListOf<NavigationCommandsListener>()
+
+    // Live lyrics for the car screen: while set, the current lyric line replaces the artist line that
+    // Android Auto shows under the song title (on the small card next to Maps and on the full screen).
+    private var carLyricMediaId: String? = null
+    private var carLyricLine: String? = null
+
+    fun setCarLyricLine(
+        mediaId: String?,
+        line: String?,
+    ) {
+        val cleanLine = line?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanId = mediaId.takeIf { cleanLine != null }
+        if (cleanId == carLyricMediaId && cleanLine == carLyricLine) return
+        carLyricMediaId = cleanId
+        carLyricLine = cleanLine
+        val metadata = mediaMetadata
+        val events = Player.Events(FlagSet.Builder().add(Player.EVENT_MEDIA_METADATA_CHANGED).build())
+        listeners.toList().forEach { navigationListener ->
+            navigationListener.listener.onMediaMetadataChanged(metadata)
+            navigationListener.listener.onEvents(this, events)
+        }
+    }
+
+    private fun withCarLyric(metadata: MediaMetadata): MediaMetadata {
+        val line = carLyricLine ?: return metadata
+        if (carLyricMediaId == null || wrappedPlayer.currentMediaItem?.mediaId != carLyricMediaId) return metadata
+        return metadata.buildUpon().setArtist(line).setSubtitle(line).build()
+    }
+
+    override fun getMediaMetadata(): MediaMetadata = withCarLyric(super.getMediaMetadata())
 
     override fun addListener(listener: Player.Listener) {
         if (listeners.any { it.listener === listener }) return
@@ -62,7 +93,7 @@ internal class MediaSessionNavigationPlayer(
         }
     }
 
-    private class NavigationCommandsListener(
+    private inner class NavigationCommandsListener(
         val listener: Player.Listener,
     ) : Player.Listener {
         override fun onEvents(
@@ -82,7 +113,7 @@ internal class MediaSessionNavigationPlayer(
 
         override fun onTracksChanged(tracks: Tracks) = listener.onTracksChanged(tracks)
 
-        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = listener.onMediaMetadataChanged(mediaMetadata)
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = listener.onMediaMetadataChanged(withCarLyric(mediaMetadata))
 
         override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) = listener.onPlaylistMetadataChanged(mediaMetadata)
 

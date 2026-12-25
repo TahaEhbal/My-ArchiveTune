@@ -51,7 +51,26 @@ class CoilBitmapLoader(
                 .toOwnedMediaSessionBitmap()
         }
 
-    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
+    // The car screen gets new song info every time the lyric line changes. Handing back the artwork we
+    // already have (as a finished result) keeps the cover from blinking or reloading on each line.
+    @Volatile private var lastUri: Uri? = null
+
+    @Volatile private var lastUriFuture: ListenableFuture<Bitmap>? = null
+
+    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
+        val cached = lastUriFuture
+        if (cached != null && uri == lastUri && cached.isDone && !cached.isCancelled &&
+            runCatching { cached.get() }.getOrNull()?.isRecycled == false
+        ) {
+            return cached
+        }
+        return loadBitmapUncached(uri).also {
+            lastUri = uri
+            lastUriFuture = it
+        }
+    }
+
+    private fun loadBitmapUncached(uri: Uri): ListenableFuture<Bitmap> =
         scope.future(Dispatchers.IO) {
             val request =
                 ImageRequest

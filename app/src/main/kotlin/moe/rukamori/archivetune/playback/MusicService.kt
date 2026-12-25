@@ -245,6 +245,10 @@ import moe.rukamori.archivetune.innertube.models.response.PlayerResponse
 import moe.rukamori.archivetune.lastfm.LastFM
 import moe.rukamori.archivetune.lyrics.LyricsHelper
 import moe.rukamori.archivetune.models.MediaMetadata
+import moe.rukamori.archivetune.lyrics.LyricsEntry
+import moe.rukamori.archivetune.lyrics.LyricsUtils
+import moe.rukamori.archivetune.androidauto.AndroidAutoConnectionStatus
+import moe.rukamori.archivetune.constants.AndroidAutoLyricsKey
 import moe.rukamori.archivetune.modules.ModuleAudioSelection
 import moe.rukamori.archivetune.modules.ModuleDiagnostics
 import moe.rukamori.archivetune.modules.ModuleDownloadRepository
@@ -857,6 +861,7 @@ class MusicService :
     private var pendingQueueRemoval: QueueRemoval? = null
     private lateinit var castPlaybackRepository: CastPlaybackRepository
     private lateinit var mediaSession: MediaLibrarySession
+    private lateinit var sessionPlayer: MediaSessionNavigationPlayer
 
     private var isAudioEffectSessionOpened = false
     private var openedAudioSessionId: Int? = null
@@ -1398,7 +1403,8 @@ class MusicService :
             carMediaButtonPreferences = ::buildAndroidAutoButtons
             adoptQueueContinuation = ::adoptQueueContinuation
         }
-        val mediaSessionBuilder = MediaLibrarySession.Builder(this, MediaSessionNavigationPlayer(player), mediaLibrarySessionCallback)
+        sessionPlayer = MediaSessionNavigationPlayer(player)
+        val mediaSessionBuilder = MediaLibrarySession.Builder(this, sessionPlayer, mediaLibrarySessionCallback)
             .setBitmapLoader(CoilBitmapLoader(this, scope))
         if (BuildConfig.DEVICE != "automotive") {
             mediaSessionBuilder.setSessionActivity(
@@ -1547,6 +1553,31 @@ class MusicService :
                     }
                 }
             }
+        }
+
+        // Live lyrics on the car screen (Android Auto): the line being sung shows under the song title.
+        combine(
+            androidAutoSettings
+                .observeSettings()
+                .map { it.connectionStatus != AndroidAutoConnectionStatus.DISCONNECTED }
+                .distinctUntilChanged(),
+            dataStore.data.map { it[AndroidAutoLyricsKey] ?: true }.distinctUntilChanged(),
+            currentMediaMetadata.distinctUntilChangedBy { it?.id },
+        ) { carConnected, enabled, mediaMetadata ->
+            mediaMetadata.takeIf { carConnected && enabled }
+        }.collectLatest(scope) { song ->
+            sessionPlayer.setCarLyricLine(null, null)
+            if (song == null || song.isPodcast) return@collectLatest
+            val lines = withContext(Dispatchers.IO) { runCatching { carLyricLines(song) }.getOrDefault(emptyList()) }
+            if (lines.isEmpty()) return@collectLatest
+            while (player.currentMediaItem?.mediaId == song.id) {
+                val position = player.currentPosition
+                val entry = lines.getOrNull(LyricsUtils.findCurrentLineIndex(lines, position))
+                val line = entry?.takeIf { position + CAR_LYRIC_LEAD_MS >= it.time && !it.isInstrumental }?.text
+                sessionPlayer.setCarLyricLine(song.id, line)
+                delay(if (player.isPlaying) 250L else 1_000L)
+            }
+            sessionPlayer.setCarLyricLine(null, null)
         }
 
         combine(
@@ -3146,6 +3177,35 @@ class MusicService :
     }
 
     private var duckTimeoutJob: Job? = null
+
+    /** Timed lyric lines for the car screen; fetches them if they aren't saved yet. Empty when not synced. */
+    private suspend fun carLyricLines(song: MediaMetadata): List<LyricsEntry> {
+        val stored = database.lyrics(song.id).first()
+        val text =
+            if (stored.needsRemoteFetch()) {
+                val fetched = lyricsHelper.getLyrics(song)
+                if (fetched.isConclusive) {
+                    database.query {
+                        saveFetchedLyrics(
+                            id = song.id,
+                            lyrics = fetched.lyrics,
+                            provider = fetched.providerName,
+                            providerUrl = fetched.providerUrl,
+                            providerAuthor = fetched.author,
+                            providerAuthorUrl = fetched.authorUrl,
+                        )
+                    }
+                }
+                fetched.lyrics
+            } else {
+                stored?.lyrics
+            }
+        val clean = text?.takeIf { it.isNotBlank() && it.trim() != "LYRICS_NOT_FOUND" } ?: return emptyList()
+        val lines =
+            (if (LyricsUtils.isTtml(clean)) LyricsUtils.parseTtml(clean) else LyricsUtils.parseLyrics(clean))
+                .filter { it.text.isNotBlank() }
+        return if (lines.size > 1 && lines.any { it.time > 0L }) lines else emptyList()
+    }
 
     private fun handleAudioFocusChange(focusChange: Int) {
         if (focusChange != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) duckTimeoutJob?.cancel()
@@ -9288,6 +9348,7 @@ class MusicService :
         const val DEVICE_MUTE_PLAYBACK_NOTICE_INTERVAL_MS = 1_200L
         const val MIN_AUDIO_FOCUS_VOLUME_FACTOR = 0.2f
         const val AUDIO_FOCUS_DUCK_FACTOR = 0.35f
+        const val CAR_LYRIC_LEAD_MS = 300L
         const val AUDIO_FOCUS_DUCK_TIMEOUT_MS = 15_000L
         const val MIN_AUDIO_NORMALIZATION_FACTOR = 0.25f
         const val MAX_AUDIO_NORMALIZATION_FACTOR = 1.414f

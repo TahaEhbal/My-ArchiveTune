@@ -128,6 +128,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import kotlinx.coroutines.flow.collectLatest
+import moe.rukamori.archivetune.constants.AndroidAutoLyricsKey
+import moe.rukamori.archivetune.utils.rememberPreference
 import moe.rukamori.archivetune.LocalAnimationsDisabled
 import moe.rukamori.archivetune.R
 import moe.rukamori.archivetune.androidauto.AndroidAutoActionSlot
@@ -411,6 +413,20 @@ private fun AndroidAutoSettingsBody(
                         .padding(top = if (index == 0) 0.dp else ListItemDefaults.SegmentedGap)
                         .entrance(entrance, order = 7),
             )
+        }
+        item(key = "car_lyrics", contentType = "car_lyrics") {
+            val (carLyrics, onCarLyricsChange) = rememberPreference(AndroidAutoLyricsKey, defaultValue = true)
+            SegmentedListItem(
+                checked = carLyrics,
+                onCheckedChange = onCarLyricsChange,
+                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                modifier = Modifier.padding(top = 12.dp),
+                leadingContent = { RowBadge(icon = R.drawable.lyrics, active = carLyrics) },
+                supportingContent = { Text("Shows the line being sung under the song title on the car screen, even next to Maps") },
+                trailingContent = { Switch(checked = carLyrics, onCheckedChange = null) },
+            ) {
+                Text("Live lyrics on the car screen")
+            }
         }
         item(key = "system_header", contentType = "header") {
             SectionHeader(title = R.string.android_auto_system)
